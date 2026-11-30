@@ -21,7 +21,9 @@ Both payment webhooks and email delivery are already built — this isn't about 
 
 ### Email — the cheap win
 
-Resend email is **fully implemented already**: `ResendEmailSender.cs` in `notifications-api`, selected via the `Email:Provider` config switch (`console` default, `resend` opt-in), already wired into the Helm chart's Secret template (`Resend__ApiKey` sourced from `resend-credentials.RESEND_API_KEY`). Going live needs:
+> **Phase 3 update (`../spec/notes.md` 102):** sending moved out of `notifications-api` into the `notifications-function` Lambda, so the switch below is now the SAM parameters `EmailProvider=resend` and `ResendApiKey` (redeploy the stack), not a Helm Secret. The reasoning still holds.
+
+Resend email is **fully implemented already**: `ResendEmailSender.cs` (now in `notifications-function`), selected via the `EMAIL_PROVIDER` setting (`console` default, `resend` opt-in). Going live needs:
 
 1. A real Resend API key, set as the Secret's real value (currently defaults to an empty string).
 2. `Email:Provider` flipped from `console` to `resend`.

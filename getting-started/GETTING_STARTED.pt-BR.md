@@ -58,17 +58,7 @@ kubectl get nodes
 
 Espere `Ready`, não `NotReady` — se ainda estiver `NotReady` depois do `wait` acima ter retornado, algo na instalação do CNI não pegou.
 
-Instale o nginx-ingress nele:
-
-```bash
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
-kubectl wait --namespace ingress-nginx \
-  --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller \
-  --timeout=120s
-```
-
-Esse `kubectl wait` geralmente leva cerca de 30 segundos — a imagem do controlador precisa ser baixada e os jobs do admission webhook precisam terminar antes do pod reportar prontidão. Deixe rodar até o fim em vez de interromper — instalar o chart antes do controlador (e do Service do seu webhook) estar realmente pronto falha com `connection refused` ao chamar `ingress-nginx-controller-admission`.
+Não há nada a instalar para ingress: o API Gateway (Kong) faz parte do chart Helm do passo 4 e ocupa as portas do host pelo label `ingress-ready` do nó, como um ingress controller faria. Sem controlador separado, sem admission webhook para esperar.
 
 ## 3. As imagens são puxadas automaticamente
 
@@ -90,7 +80,7 @@ helm install fiap-games .
 
 `helm dependency update` é obrigatório depois de clonar (ou depois de qualquer alteração em um subchart) — é o que efetivamente resolve as sete dependências `file://../*/k8s` do `Chart.yaml` em `charts/*.tgz` para o Helm instalar.
 
-Isso sobe 9 pods: Postgres, RabbitMQ, os seis serviços de backend e o frontend, todos no namespace `fiap-games`, todos conectados a um único Ingress em `http://localhost`.
+Isso sobe 13 pods: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, o API Gateway Kong, os cinco serviços de backend sempre ligados (users, catalog, orders, payments, platform) e o frontend, todos no namespace `fiap-games`, todos acessados pelo único gateway em `http://localhost`.
 
 ## 5. Verificar
 
@@ -98,7 +88,7 @@ Isso sobe 9 pods: Postgres, RabbitMQ, os seis serviços de backend e o frontend,
 kubectl get pods -n fiap-games
 ```
 
-Espere 9 pods, todos `Running`, todos com `RESTARTS` em `0`. Um reinício aqui quase sempre significa que um serviço iniciou antes do Postgres ou do RabbitMQ estarem prontos — todo serviço com banco carrega um init container `wait-for-postgres` justamente para evitar isso, então um reinício é um sinal real que vale investigar, não algo transitório para simplesmente tentar de novo. O `platform-api` não tem banco de dados, então não tem esse init container nem esse modo de falha.
+Espere 13 pods (15 com as notificações AWS opcionais — ver `orchestration/README.pt-BR.md`), todos `Running`, todos com `RESTARTS` em `0`. Um reinício aqui quase sempre significa que um serviço iniciou antes do Postgres ou do RabbitMQ estarem prontos — todo serviço com banco carrega um init container `wait-for-postgres` justamente para evitar isso, então um reinício é um sinal real que vale investigar, não algo transitório para simplesmente tentar de novo. O `platform-api` não tem banco de dados, então não tem esse init container nem esse modo de falha.
 
 ```bash
 kubectl wait --namespace fiap-games --for=condition=ready pod --all --timeout=180s
@@ -116,7 +106,7 @@ kubectl exec -n fiap-games deploy/postgres -- \
 
 ## 6. Passo a passo de demonstração
 
-Tudo abaixo passa pela única URL base do Ingress — sem port-forward, sem hostname por serviço.
+Tudo abaixo passa pela única URL base do gateway — sem port-forward, sem hostname por serviço.
 
 ```bash
 BASE=http://localhost
@@ -277,7 +267,7 @@ Todo repositório de backend e o frontend também rodam sozinhos via seu própri
 | Um pod reinicia uma vez na instalação | Quase sempre é a prontidão do Postgres/RabbitMQ — verifique `kubectl logs` da instância anterior daquele pod (`kubectl logs -p`) antes de supor que é um bug de verdade; o init container `wait-for-postgres` deveria prevenir isso para o Postgres, mas o RabbitMQ não tem uma proteção equivalente (o MassTransit tenta novamente a própria conexão) |
 | `helm install` reclama de um chart archive faltando | Rode `helm dependency update` em `orchestration/` primeiro — as dependências do chart guarda-chuva são caminhos locais `file://` que precisam ser resolvidos em `charts/*.tgz` |
 | `helm dependency update` não consegue resolver uma dependência (`../users-api/k8s` não encontrado, etc.) | Os sete repositórios irmãos precisam estar clonados ao lado de `orchestration/`, com seus nomes de pasta padrão — veja o [passo 1](#1-clonar-os-repositórios) |
-| `curl $BASE/...` dá connection refused | O controlador de ingress ainda não está pronto, ou o cluster kind não foi criado com os mapeamentos de porta em `kind/cluster-config.yaml` |
+| `curl $BASE/...` dá connection refused | O pod do Kong ainda não está pronto (`kubectl get pods -n fiap-games -l app=kong`), ou o cluster kind não foi criado com os mapeamentos de porta em `kind/cluster-config.yaml` |
 | Um pod fica brevemente em `ImagePullBackOff`/`ErrImagePull` para `ghcr.io/tc2-fiap/<service>:latest` (`denied`) logo depois do `helm install`, e se recupera sozinho em um ou dois minutos | O endpoint de token para pull anônimo do GHCR limita uma rajada de ~7 requisições simultâneas sem autenticação (confirmado ao vivo — isso é esperado, não uma falha real); o próprio kubelet tenta de novo com backoff e resolve sozinho, sem nenhuma ação sua |
 | O mesmo erro `denied` persiste por vários minutos, ou o `kubectl get pods -w` nunca mostra a recuperação | Ou o pacote GHCR daquele repositório foi tornado privado de novo (GitHub → repositório → Packages → configurações daquele pacote → Change visibility → Public), ou o cluster não tem acesso de saída à internet para `ghcr.io` de forma alguma — verifique a mesma conectividade da qual os pulls de `postgres`/`rabbitmq` no Docker Hub já dependem |
 | A página "Saúde do Sistema" (`/admin/system`) mostra `sha`/`buildTime` como `unknown` para algum serviço | A build mais recente do CI daquele serviço rodou sem o `.git` no contexto de build (não deveria acontecer com os Dockerfiles atuais, que constroem a partir da raiz do repositório) — verifique a execução do `docker-build-and-push` daquele repositório no CI em vez de qualquer coisa local, já que a imagem agora sempre vem do GHCR |

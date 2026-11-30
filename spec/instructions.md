@@ -259,7 +259,9 @@ Mandatory rules, non-negotiable per the assignment:
 
 ### 9.1 Ingress routing
 
-One entry point (nginx-ingress), path-routed, so the frontend sees a single base URL:
+> **Phase 3 update:** the entry point is now the **Kong API Gateway**, not nginx-ingress (`notes.md` 99) — same paths, same single base URL, plus JWT validation at the gateway. The table below is unchanged.
+
+One entry point (originally nginx-ingress, now Kong), path-routed, so the frontend sees a single base URL:
 
 | Path | Service |
 |---|---|
@@ -322,7 +324,7 @@ The one exception to "local" would be the optional payment webhook ([§5.2](#52-
 | Orders → Catalog price lookup | **Synchronous HTTP read** ([§6](#6-how-orders-learns-the-price)) |
 | Outbox pattern | **Implemented** — transactional outbox in OrdersAPI ([§10](#10-non-functional-requirements)) |
 | Frontend | **React + Vite**, nginx container ([§7](#7-frontend)) |
-| Client entry point | **Single nginx-ingress with path routing** ([§9.1](#91-ingress-routing)) |
+| Client entry point | **Single Kong API Gateway with path routing** ([§9.1](#91-ingress-routing)); originally nginx-ingress |
 | Service-to-service JWT trust | **Shared symmetric secret** in a k8s Secret, as in `base-project` |
 | Manifest tooling | **Helm** — a subchart per repo, umbrella chart in `orchestration` ([§9](#9-kubernetes-requirements)) |
 | Sharing the kernel/auth code | **Duplicated per service**, not packaged |

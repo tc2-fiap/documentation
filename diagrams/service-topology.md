@@ -6,7 +6,7 @@ Estas setas não são mais só a forma orgânica do sistema — são também, li
 
 ```mermaid
 flowchart LR
-    Browser["Navegador"] -->|"uma única URL base"| Ingress["nginx-ingress"]
+    Browser["Navegador"] -->|"uma única URL base"| Ingress["Kong (API Gateway)"]
     Ingress -->|"/"| Frontend["frontend"]
     Ingress -->|"/api/users"| Users["users-api"]
     Ingress -->|"/api/catalog, /api/quotations"| Catalog["catalog-api"]

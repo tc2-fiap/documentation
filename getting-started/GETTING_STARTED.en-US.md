@@ -58,17 +58,7 @@ kubectl get nodes
 
 Expect `Ready`, not `NotReady` — if it's still `NotReady` after the `wait` above returned, something about the CNI install didn't take.
 
-Install nginx-ingress into it:
-
-```bash
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
-kubectl wait --namespace ingress-nginx \
-  --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller \
-  --timeout=120s
-```
-
-The `kubectl wait` typically takes around 30 seconds — the controller image needs to pull and its admission-webhook jobs need to complete before the pod reports ready. Let it run to completion rather than interrupting it; installing the chart before the controller (and its webhook Service) is actually ready fails with a `connection refused` calling `ingress-nginx-controller-admission`.
+There is nothing to install for ingress: the API Gateway (Kong) is part of the Helm chart in step 4 and binds the host ports through the node's `ingress-ready` label, the same way an ingress controller would. No separate controller, no admission webhook to wait for.
 
 ## 3. Images are pulled automatically
 
@@ -90,7 +80,7 @@ helm install fiap-games .
 
 `helm dependency update` is required after cloning (or after any subchart change) — it's what actually resolves the seven `file://../*/k8s` dependencies in `Chart.yaml` into `charts/*.tgz` for Helm to install.
 
-This brings up 9 pods: Postgres, RabbitMQ, and the six backend services plus the frontend, all in the `fiap-games` namespace, all wired to one Ingress at `http://localhost`.
+This brings up 13 pods: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, the Kong API Gateway, the five always-on backend services (users, catalog, orders, payments, platform) plus the frontend, all in the `fiap-games` namespace, all reached through the one gateway at `http://localhost`.
 
 ## 5. Verify
 
@@ -98,7 +88,7 @@ This brings up 9 pods: Postgres, RabbitMQ, and the six backend services plus the
 kubectl get pods -n fiap-games
 ```
 
-Expect 9 pods, all `Running`, all `RESTARTS` at `0`. A restart here almost always means a service started before Postgres or RabbitMQ was ready — every DB-backed service carries a `wait-for-postgres` init container specifically to prevent that, so a restart is a real signal worth investigating, not a transient to retry past. `platform-api` has no database, so it has no such init container and no such failure mode.
+Expect 13 pods (15 with the optional AWS notifications — see `orchestration/README.en-US.md`), all `Running`, all `RESTARTS` at `0`. A restart here almost always means a service started before Postgres or RabbitMQ was ready — every DB-backed service carries a `wait-for-postgres` init container specifically to prevent that, so a restart is a real signal worth investigating, not a transient to retry past. `platform-api` has no database, so it has no such init container and no such failure mode.
 
 ```bash
 kubectl wait --namespace fiap-games --for=condition=ready pod --all --timeout=180s
@@ -116,7 +106,7 @@ kubectl exec -n fiap-games deploy/postgres -- \
 
 ## 6. Demo walkthrough
 
-Everything below goes through the one Ingress base URL — no port-forwarding, no per-service hostnames.
+Everything below goes through the one gateway base URL — no port-forwarding, no per-service hostnames.
 
 ```bash
 BASE=http://localhost
@@ -277,7 +267,7 @@ Every backend repo and the frontend also run alone via their own `docker-compose
 | A pod restarts once at install | Almost always Postgres/RabbitMQ readiness — check `kubectl logs` for that pod's previous instance (`kubectl logs -p`) before assuming it's a real bug; the `wait-for-postgres` init container should prevent this for Postgres, but RabbitMQ has no equivalent guard (MassTransit retries its own connection) |
 | `helm install` complains about a missing chart archive | Run `helm dependency update` in `orchestration/` first — the umbrella chart's dependencies are local `file://` paths that need resolving into `charts/*.tgz` |
 | `helm dependency update` can't resolve a dependency (`../users-api/k8s` not found, etc.) | The seven sibling repos need to be cloned next to `orchestration/`, with their default folder names — see [step 1](#1-clone-the-repos) |
-| `curl $BASE/...` connection refused | The ingress controller isn't ready yet, or the kind cluster wasn't created with the port mappings in `kind/cluster-config.yaml` |
+| `curl $BASE/...` connection refused | The Kong pod isn't ready yet (`kubectl get pods -n fiap-games -l app=kong`), or the kind cluster wasn't created with the port mappings in `kind/cluster-config.yaml` |
 | A pod is briefly `ImagePullBackOff`/`ErrImagePull` for `ghcr.io/tc2-fiap/<service>:latest` (`denied`) right after `helm install`, then recovers on its own within a minute or two | GHCR's anonymous-pull token endpoint rate-limits a burst of ~7 simultaneous unauthenticated requests (confirmed live — this is expected, not a real failure); kubelet's own retry-with-backoff clears it without any action from you |
 | The same `denied` error persists for several minutes, or `kubectl get pods -w` never shows it recovering | Either the GHCR package for that repo was made private again (GitHub → repo → Packages → that package's settings → Change visibility → Public), or the cluster has no outbound internet access to `ghcr.io` at all — check the same connectivity `postgres`/`rabbitmq`'s Docker Hub pulls already depend on |
 | The "System Health" page (`/admin/system`) shows `sha`/`buildTime` as `unknown` for some service | That service's most recent CI build ran without `.git` in its Docker context (shouldn't happen with the current Dockerfiles, which build from repo root) — check that repo's `docker-build-and-push` CI run rather than anything local, since the image now always comes from GHCR |
