@@ -500,13 +500,13 @@ Feature: Kubernetes deployment rules
     And no Pod exists without an owning Deployment
 
   Scenario: Non-sensitive configuration comes from a ConfigMap
-    Given all five backend services are deployed
+    Given all backend services are deployed
     When I inspect each Deployment's environment configuration
     Then queue/topic names, service base URLs, and PAYMENT_GATEWAY_PROVIDERS are sourced from a ConfigMap
     And none are hardcoded in the Deployment spec or the container image
 
   Scenario: Sensitive configuration comes from a Secret
-    Given all five backend services are deployed
+    Given all backend services are deployed
     When I inspect each Deployment's environment configuration
     Then database connection strings, the JWT signing key, broker credentials, and payment provider keys are sourced from a Secret
     And none are hardcoded in the Deployment spec or the container image
@@ -514,6 +514,114 @@ Feature: Kubernetes deployment rules
   Scenario: The full local environment comes up from a clean cluster
     Given a clean local Kubernetes cluster with no prior state
     When the orchestration repo's bring-up procedure is applied
-    Then the message broker, all five backend services, and the frontend become ready
+    Then the message broker, the databases, the gateway, all backend services, and the frontend become ready
     And each backend service exposes a working health check
+```
+
+## Feature: API gateway (Phase 3)
+
+Kong is the only entry point. It validates the JWT before any service sees the request; the services still validate it themselves. See `notes.md` 99.
+
+```gherkin
+  Scenario: A protected route without a token is rejected at the gateway
+    Given the system is running behind the Kong gateway
+    When I call a protected route such as GET /api/catalog without a token
+    Then the response is 401
+    And the request never reaches catalog-api
+
+  Scenario: A garbage or expired token is rejected at the gateway
+    When I call GET /api/catalog with an Authorization bearer that is not a valid, unexpired JWT signed by the system
+    Then the response is 401
+
+  Scenario: Public routes need no token
+    When I call POST /api/users/login, POST /api/users/register or GET /api/users/config without a token
+    Then the gateway forwards the request to users-api
+
+  Scenario: Service metrics are not reachable from outside the cluster
+    When I request /metrics through the gateway
+    Then I do not get Prometheus metrics
+```
+
+## Feature: Game reviews (Phase 3, MongoDB)
+
+Reviews live in MongoDB; the game stays in PostgreSQL and the review only references its id. See `notes.md` 100.
+
+```gherkin
+  Scenario: A player reviews a game
+    Given I am authenticated and the game exists
+    When I PUT my review for the game with a rating from 1 to 5
+    Then the review is stored under my user id
+    And the game's review summary reflects it
+
+  Scenario: Saving a second review overwrites the first
+    Given I already reviewed a game
+    When I PUT another review for the same game
+    Then there is still exactly one review by me for that game
+    And it keeps its original id and creation time
+
+  Scenario: A rating outside 1 to 5 is rejected
+    When I PUT a review with rating 9
+    Then the response is 400 with a field-level error
+
+  Scenario: Reviewing a game that does not exist
+    When I PUT a review for an unknown game id
+    Then the response is 404
+```
+
+## Feature: Redis cache degrades instead of failing (Phase 3)
+
+```gherkin
+  Scenario: A repeated catalog query is served from the cache
+    Given I listed the catalog once
+    When I list it again with the same filters
+    Then the second response is served from Redis, not PostgreSQL
+
+  Scenario: A write invalidates the cached lists
+    Given the catalog list is cached
+    When an admin creates, updates or deletes a game
+    Then the next list reflects the change
+
+  Scenario: Redis is down
+    Given Redis is unreachable
+    When I list the catalog
+    Then the response is still 200, served from PostgreSQL
+    And only the first request after the outage pays the cache timeout
+```
+
+## Feature: Observability (Phase 3, Prometheus and Grafana)
+
+```gherkin
+  Scenario: Prometheus scrapes the instrumented services
+    Given users-api and catalog-api are running
+    Then Prometheus reports both scrape targets as up
+
+  Scenario: The dashboard shows real errors
+    Given catalog-api's database is unreachable and requests to it fail with 500
+    Then the Grafana dashboard's 5xx error rate for catalog-api rises above zero
+    And requests without errors show 0%, not "No data"
+```
+
+## Feature: Serverless notifications (Phase 3, built — not verified on AWS)
+
+An AWS Lambda triggered by SQS sends the emails, fed by `sqs-bridge` from RabbitMQ. Nothing is deployed to AWS yet (`notes.md` 104); these scenarios are covered against DynamoDB Local and ElasticMQ in the repos' tests.
+
+```gherkin
+  Scenario: A new user gets a welcome email
+    Given the bridge forwarded a UserCreatedEvent to the queue
+    When the function runs
+    Then one welcome notification is recorded for that user and the email is sent (or logged, with the console provider)
+
+  Scenario: A duplicate SQS delivery sends one email
+    Given the same event is delivered to the function twice, even concurrently
+    Then exactly one email is sent, because only one conditional write can claim the dedupe key
+
+  Scenario: A payment event that races its user's projection is retried, not lost
+    Given a PaymentProcessedEvent arrives before the UserCreatedEvent that populates the projection
+    When the function runs
+    Then that record is reported as failed and retried by SQS
+    And after the projection exists, the purchase notification is sent
+
+  Scenario: One bad message does not fail the batch
+    Given a batch of ten messages in which one is malformed
+    Then only that message is retried, and after the redrive limit it lands in the dead-letter queue
 ```

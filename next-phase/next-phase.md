@@ -56,11 +56,11 @@ Everything built so far runs exclusively on a local `kind` cluster (`instruction
 
 ### Current state — the gap this has to close
 
-- **CI already builds and pushes every image to GHCR** on push to `main` (`docker-build-and-push` job, tags = full commit SHA + `latest`) in 7 of the 8 code repos — `orchestration` itself has no CI workflow yet. A production deploy can reuse these images unchanged.
-- **Zero resource requests/limits anywhere** — every Deployment across every subchart (Postgres, RabbitMQ, all six backends, frontend) has no `resources:` block at all. Not a baseline to preserve; a blank slate that needs real numbers before scheduling on a small, cheap node.
+- **CI already builds and pushes every image to GHCR** on push to `main` (`docker-build-and-push` job, tags = full commit SHA + `latest`) in 8 of the 10 repos (the six services, the frontend and `sqs-bridge`) — `orchestration` and `documentation` have no CI workflow, and `notifications-function` runs its tests and template lint but publishes no image (it ships as a Lambda package). A production deploy can reuse these images unchanged.
+- **Resource requests/limits exist on every Deployment** (set in the security-hardening pass, `notes.md` 93, and for every Phase 3 pod) — modest values sized for a local node, **not load-tested**, so they need real numbers before scheduling on a small, cheap node.
 - **Postgres**: single instance, `postgres:16-alpine`, one 2Gi PVC, no backup strategy.
 - **RabbitMQ**: single instance, **no PVC at all** — queued/unrouted messages don't survive a pod restart today. A real gap, not just a local-dev shortcut, since it'd lose real events in production.
-- **Ingress**: no TLS, no cert-manager, no real hostname anywhere. nginx-ingress isn't even a Helm dependency — it's installed via a raw `kubectl apply` of a `kind`-specific manifest (per `GETTING_STARTED.md`), which doesn't generalize to a real cluster.
+- **Gateway**: no TLS, no cert-manager, no real hostname anywhere. The entry point is Kong (`notes.md` 99), a Deployment the umbrella chart already manages, and since `notes.md` 103 how it is exposed is a value (`kong.expose.mode`: `hostPort` for kind, `loadBalancer`, `nodePort` or `clusterIP` elsewhere) instead of assuming `kind`. What is still missing is TLS and a hostname in front of it.
 - **Secrets**: every sensitive value defaults to something like `dev-only-secret-change-me-please-32chars-min` or an empty string, with a `values.yaml` comment that real values are meant to be injected at install time — but no actual external-secrets/sealed-secrets pattern exists yet, just placeholders.
 
 ### Recommended cheapest path
@@ -69,9 +69,9 @@ A single small VPS running a lightweight single-node Kubernetes distro — **k3s
 
 ### What has to be added before that's viable for real traffic
 
-- **Resource requests/limits** — every Deployment needs real `resources.requests`/`resources.limits`; currently none exist anywhere, so a small node has no basis to schedule sanely without them.
-- **TLS** — a real domain, `cert-manager`, and Let's Encrypt. nginx-ingress needs to move from the current raw, `kind`-specific `kubectl apply` to a proper Helm dependency the umbrella chart manages, so it's reproducible on a real cluster the same way everything else already is.
-- **Real Secret values** — every currently-placeholder value (JWT signing key, every Postgres role password, gateway API keys, the Resend API key) needs a real value injected at install time, never checked into the chart's defaults.
+- **Tune the resource requests/limits** — they exist but were sized for a local node, not measured under load.
+- **TLS** — a real domain, `cert-manager`, and Let's Encrypt, terminating at (or in front of) Kong. `kong.expose.mode=loadBalancer` is the production-shaped mode; an optional Ingress/Gateway in front of the Kong Service is the way to add a hostname and certificates without touching the Kong config.
+- **Real Secret values** — every currently-placeholder value (JWT signing key, every Postgres role password, gateway API keys, the Resend API key, now a SAM parameter of the Lambda) needs a real value injected at install time, never checked into the chart's defaults.
 - **RabbitMQ persistence** — add a PVC before production; this is the one outright correctness gap in the current setup, not just a hardening step.
 - **Postgres backups** — at minimum, a scheduled `pg_dump` job. A managed Postgres instance is a reasonable paid upgrade path if budget allows, since it's the one component holding the only source of truth in the system — but that's an optional step up, not a requirement to go live.
 
@@ -170,4 +170,6 @@ Who can promote a user to `Manager` or `Admin`? Today any `Admin` can promote an
 
 A catch-all for ideas smaller or less-formed than the three sections above. Add a one-line bullet here as ideas come up; a bullet graduates to its own numbered section once it's actually being planned in detail.
 
-- (nothing yet)
+- **Deploy the serverless notifications to AWS.** Everything is built and tested against emulators (DynamoDB Local, ElasticMQ), but nothing is deployed: the new AWS account denies Lambda, SQS, DynamoDB and CloudFormation, and whether that is the Free plan or a pending account verification is not yet known (`notes.md` 104). Once `scripts/aws-probe.sh` shows them allowed: `sam deploy`, create the two access keys, install with `global.aws.*`, and verify with `EXPECT_NOTIFICATIONS=1 scripts/smoke.sh`.
+- **Re-measure test coverage.** `TEST_COVERAGE.*` is from 2026-09-14 and covers six services; since then every service gained tests and two repos (`notifications-function`, `sqs-bridge`) were added. The counts and percentages there are stale.
+- **Find out why `kind` is killed on the developer's corporate machine** — see `technical-assessment/KIND_STARTUP_FAILURE.*`; it needs the security sensor's console or a second machine.

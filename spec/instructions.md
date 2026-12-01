@@ -38,7 +38,7 @@ What does **not** carry over: the modular-monolith host, the shared in-process `
 
 Eight repositories, each independently buildable and deployable:
 
-All eight live under `repos/` in this workspace.
+All ten live under `repos/` in this workspace (the last two, `notifications-function` and `sqs-bridge`, arrived in Phase 3).
 
 | Repo | Contents |
 |---|---|
@@ -46,10 +46,12 @@ All eight live under `repos/` in this workspace.
 | [`catalog-api`](https://github.com/tc2-fiap/catalog-api) | CatalogAPI service + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
 | [`orders-api`](https://github.com/tc2-fiap/orders-api) | OrdersAPI service + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
 | [`payments-api`](https://github.com/tc2-fiap/payments-api) | PaymentsAPI service + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
-| [`notifications-api`](https://github.com/tc2-fiap/notifications-api) | NotificationsAPI service + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
+| [`notifications-api`](https://github.com/tc2-fiap/notifications-api) | NotificationsAPI — since Phase 3 a read-only view over DynamoDB — + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
+| [`notifications-function`](https://github.com/tc2-fiap/notifications-function) | The AWS Lambda (AWS SAM, plus an optional Terraform equivalent) that sends the emails, triggered by SQS — Phase 3 |
+| [`sqs-bridge`](https://github.com/tc2-fiap/sqs-bridge) | Forwards two RabbitMQ events to SQS + `Dockerfile` + `/k8s` Helm subchart — Phase 3 |
 | [`platform-api`](https://github.com/tc2-fiap/platform-api) | PlatformAPI service + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
 | [`frontend`](https://github.com/tc2-fiap/frontend) | React + Vite client + `Dockerfile` + `docker-compose.yml` + `/k8s` Helm subchart |
-| [`orchestration`](https://github.com/tc2-fiap/orchestration) | Helm umbrella chart, RabbitMQ, PostgreSQL, namespace, Ingress, bring-up tooling |
+| [`orchestration`](https://github.com/tc2-fiap/orchestration) | Helm umbrella chart, RabbitMQ, PostgreSQL, MongoDB, Redis, the Kong gateway, Prometheus and Grafana, namespace, bring-up tooling, the end-to-end `scripts/smoke.sh`, a Docker Compose setup |
 
 Each repo owns the manifests that describe *itself*. The `orchestration` repo owns everything that isn't specific to one service, and composes the rest into one runnable local environment ([§9](#9-kubernetes-requirements)).
 
@@ -102,12 +104,13 @@ PaymentsAPI **does not decide payments itself** — it delegates to an `IPayment
 
 Persists one `Payment` row per order — the actual request/response payload exchanged with the gateway (even the simulated one documents its own deterministic decision this way), not just the resulting status. `OrderPlacedEvent` is idempotent, keyed on `OrderId`: a redelivery is detected and skipped before charging again. Admin-only: `GET /api/payments/{orderId}`. See [`notes.md`](notes.md) 27.
 
-### 4.5 NotificationsAPI
-Consumes `UserCreatedEvent` (welcome email) and `PaymentProcessedEvent` (purchase confirmation on `Approved`, payment-failed notice on `Rejected`). Idempotent on both, keyed on `UserId`/`OrderId` respectively via a persisted `Notification` record.
+### 4.5 NotificationsAPI — three pieces since Phase 3 ([`notes.md`](notes.md) 102)
 
-Delivery channel is a runtime switch (`Email:Provider` = `console` default, `resend` optional) — console remains the reliable demo signal; Resend sends a real email and records the actual provider request/response. See [`notes.md`](notes.md) 29.
+Sending moved out of this service. **`notifications-function`** (own repo; an AWS Lambda, AWS SAM) is triggered by an SQS queue and carries the behaviour this section used to describe: it consumes `UserCreatedEvent` (welcome email) and `PaymentProcessedEvent` (purchase confirmation on `Approved`, payment-failed notice on `Rejected`), idempotent on both through a persisted notification keyed `user-created:{UserId}` / `payment-processed:{OrderId}` (now a DynamoDB conditional put, since SQS delivers at least once). Delivery is a runtime switch (`EmailProvider` = `console` default, `resend` optional) that records the actual provider request and response ([`notes.md`](notes.md) 29). It keeps the `UserProjection` (UserId → Name/Email) in DynamoDB — `PaymentProcessedEvent` carries only a `UserId`, and a cloud Lambda cannot reach the cluster's Postgres ([`notes.md`](notes.md) 30).
 
-Keeps a local `UserProjection` (UserId → Name/Email), populated from `UserCreatedEvent`, since `PaymentProcessedEvent` carries only a `UserId` and this service needs an address to send to — a projection, not a cross-service read. Admin-only: `GET /api/notifications?orderId=`. See [`notes.md`](notes.md) 30.
+**`sqs-bridge`** (own repo, one small pod) forwards the two events from RabbitMQ to the SQS queue, because a Lambda in the cloud cannot consume the cluster's RabbitMQ. **`notifications-api`** stays as an Admin-only, **read-only** view over the same DynamoDB table (`GET /api/notifications?orderId=`, `GET /api/notifications/admin`), so the admin audit screens keep working; it owns no database and still consumes `TokenRevokedEvent`.
+
+All of it sits behind `global.aws.enabled` (off by default, so a plain `helm install` needs no cloud account) and **is not deployed to AWS yet** — see [`notes.md`](notes.md) 104.
 
 ### 4.6 PlatformAPI
 
@@ -209,7 +212,7 @@ Full flows are specified as Gherkin scenarios in [`bdd.md`](bdd.md); this sectio
 **Registration flow**
 
 ```
-UsersAPI ──UserCreatedEvent──▶ NotificationsAPI          ("welcome email")
+UsersAPI ──UserCreatedEvent──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   ("welcome email")
 ```
 
 **Purchase flow**
@@ -217,7 +220,7 @@ UsersAPI ──UserCreatedEvent──▶ NotificationsAPI          ("welcome ema
 ```
                                  ┌──▶ OrdersAPI          (Pending → Paid | Failed)
 OrdersAPI ──OrderPlacedEvent──▶ PaymentsAPI ──PaymentProcessedEvent──┤
-                                 └──▶ NotificationsAPI   (confirmation | failure notice)
+                                 └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (confirmation | failure notice)
 ```
 
 CatalogAPI appears in neither. It publishes and consumes no *purchase-flow* event — see the auth-infrastructure exception below, which is the one thing it (and PlatformAPI) does consume.
@@ -255,7 +258,7 @@ Mandatory rules, non-negotiable per the assignment:
 - **ConfigMaps are mandatory** for all non-sensitive configuration — queue/exchange names, service base URLs (including Orders → Catalog), `PAYMENT_GATEWAY_PROVIDERS`, `PAYMENT_PROCESSING_DELAY_SECONDS`, `PAYMENT_POLLING_*`, log levels.
 - **Secrets are mandatory** for all sensitive configuration — Postgres connection strings, the JWT signing key, broker credentials, payment provider API keys and webhook signing secrets.
 - Each backend repo and the frontend repo carries its **own** `/k8s` folder at its root, holding that service's **Helm subchart** — Deployment, Service, ConfigMap, and Secret template. The chart's `templates/` *are* the manifests the requirement asks for; packaging them as a chart doesn't replace them.
-- The `orchestration` repo is the **Helm umbrella chart** that depends on all seven subcharts, plus what no single service owns: namespace, RabbitMQ, PostgreSQL, the Ingress, and bring-up tooling.
+- The `orchestration` repo is the **Helm umbrella chart** that depends on the eight subcharts (the services, the frontend and `sqs-bridge`), plus what no single service owns: namespace, RabbitMQ, PostgreSQL, MongoDB, Redis, the Kong gateway, Prometheus and Grafana, and bring-up tooling.
 
 ### 9.1 Ingress routing
 
@@ -275,7 +278,7 @@ One entry point (originally nginx-ingress, now Kong), path-routed, so the fronte
 
 ### 9.2 Shared infrastructure
 
-RabbitMQ and PostgreSQL are deployed by the `orchestration` chart as Deployments with persistent storage. Neither is exposed through the Ingress — services reach them by in-cluster DNS. Their credentials live in Secrets, and each service receives only its own Postgres role ([§10](#10-non-functional-requirements)).
+RabbitMQ, PostgreSQL and MongoDB are deployed by the `orchestration` chart as Deployments with persistent storage (Redis and Prometheus keep nothing on disk, by design). None of them is exposed through the Kong gateway — services reach them by in-cluster DNS. Their credentials live in Secrets, and each service receives only its own Postgres role ([§10](#10-non-functional-requirements)).
 
 ## 10. Non-functional requirements
 
@@ -365,3 +368,6 @@ Still open:
 - [x] An admin can view every user's orders and, per order, the full cross-service trail — the actual event payloads, the payment gateway's request/response, and the notification(s) sent — while a non-admin gets `403` from all four admin endpoints. — verified live end to end with a seeded admin account.
 - [x] Redelivering `OrderPlacedEvent` to `payments-api` does not create a second `Payment` row for the same order. — verified live with the replay tool; same `Payment.Id` before and after.
 - [ ] Google sign-in issues the same JWT shape as password login, and auto-links to an existing password account by matching email. — the frontend's login page conditionally renders the button (confirmed hidden when unconfigured, via `GET /api/users/config`) and the backend endpoint fails cleanly (`401`, not a crash) with no client ID configured; the success path still needs a real Google OAuth client ID, which this local/academic deployment doesn't have.
+- [x] **Phase 3 — end to end through the gateway.** `scripts/smoke.sh` passes against the running system: JWT rules enforced at Kong, Redis-cached catalog, MongoDB reviews, Prometheus scraping both instrumented services and the Grafana dashboard provisioned, and a purchase that crosses RabbitMQ to `Paid`. — 21/21 on a real k3s cluster and, in a window when it started, on `kind` ([`notes.md`](notes.md) 103).
+- [x] **Phase 3 — NetworkPolicies are enforced, not just present.** A pod with an unrelated label is blocked from Postgres, MongoDB, Redis, `users-api` and Prometheus; a pod labelled as `catalog-api` reaches exactly Postgres, MongoDB and Redis. — negative control on k3s.
+- [ ] **Phase 3 — notifications sent by the Lambda and read back through `notifications-api`** (`EXPECT_NOTIFICATIONS=1 scripts/smoke.sh`). — **not verified**: nothing is deployed to AWS; the new account denies Lambda, SQS, DynamoDB and CloudFormation, cause undetermined ([`notes.md`](notes.md) 104).
