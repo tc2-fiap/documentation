@@ -60,6 +60,8 @@ Espere `Ready`, não `NotReady` — se ainda estiver `NotReady` depois do `wait`
 
 Não há nada a instalar para ingress: o API Gateway (Kong) faz parte do chart Helm do passo 4 e ocupa as portas do host pelo label `ingress-ready` do nó, como um ingress controller faria. Sem controlador separado, sem admission webhook para esperar.
 
+> **Sem usar `kind`?** Os passos 1–2 são específicos do `kind` (a configuração do cluster e a instalação do Calico). Qualquer Kubernetes serve: pule-os, instale com `--set kong.expose.mode=...` para o seu cluster e use `scripts/smoke.sh` para verificar — as receitas para k3s e minikube estão em `orchestration/README.pt-BR.md`, "Rodando em um cluster que não seja o kind".
+
 ## 3. As imagens são puxadas automaticamente
 
 Nada para construir. O `k8s/values.yaml` de cada serviço já aponta para `ghcr.io/tc2-fiap/<nome>:latest` com `imagePullPolicy: Always` — o CI publica uma imagem nova ali a cada commit na `main` de cada repositório (job `docker-build-and-push` no próprio `.github/workflows/ci.yml` daquele repo). O `helm install` do próximo passo puxa as sete direto do GHCR, do mesmo jeito que já puxa as imagens de `postgres`/`rabbitmq` do Docker Hub — sem build local de Dockerfile, sem `kind load docker-image`.
