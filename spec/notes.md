@@ -1650,3 +1650,13 @@ That split the real need into two genuinely different, separately-scoped capabil
 
 **Revisit if:** an installation needs the sources merged in one view (add a merged tab that tolerates a failing source), or a fourth processor appears (the three source names and reason codes are a closed list in the API, the frontend and the docs).
 
+
+## 119. DynamoDB Local keeps its data on a volume
+
+**Context.** The local stand-in for the AWS side (entry 114) ran DynamoDB Local with `-inMemory`. Restarting or recreating its pod emptied the "Local Lambda" tab of the admin screen (entry 118), including every notification the local Lambda had processed, even though that tab is meant to show them whether or not the current Helm mode still feeds it.
+
+**Decision.** DynamoDB Local runs with `-sharedDb -dbPath` on a PersistentVolumeClaim (`dynamodb-local-data`, `awsLocal.dynamodbStorage`, 1Gi by default; a named volume in Compose). The deployment strategy is `Recreate`, so two processes never open the same database file. The runner still creates the tables only when they are missing, so existing data is kept. Verified by writing an item, deleting the pod and reading the item back. Notifications of the real AWS are not copied into it: each source keeps only what its own processor wrote.
+
+**Rejected.** Keeping `-inMemory` and re-seeding on start (it cannot bring back what was processed); copying the AWS table into DynamoDB Local (it would make the Local Lambda tab show records it never processed); exporting and importing a snapshot on every restart (more moving parts than a volume).
+
+**Revisit if:** the stand-in has to run on a cluster without a default storage class (then an `emptyDir` with the old behaviour is the fallback), or the data has to survive `helm uninstall`, which deletes the claim.

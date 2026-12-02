@@ -401,7 +401,7 @@ sam delete --stack-name fiap-games-notifications   # só se implantou a Lambda; 
 | `notifications-api` não conecta no Postgres (`password authentication failed` para `notifications_role`) | O role só é criado na primeira subida do banco. Recrie o volume do Postgres |
 | `helm upgrade` falha com `lambdaTarget=local` | O alvo `local` exige `global.aws.local.enabled=true` |
 | Troquei o modo ou os valores da AWS e as notificações continuam indo para o lugar antigo | ConfigMap e Secret mudados não reiniciam os pods: `kubectl -n fiap-games rollout restart deploy/sqs-bridge deploy/notifications-api` |
-| A aba *Lambda local* perdeu os registros | O DynamoDB Local guarda tudo em memória: reiniciar ou recriar o pod `dynamodb-local` esvazia |
+| A aba *Lambda local* ficou vazia | Ela lista o que a Lambda local processou. Os dados ficam no volume `dynamodb-local-data` e sobrevivem a reiniciar o pod; só se perdem se o volume for apagado (`helm uninstall`, `kubectl delete pvc`). Com o `lambdaTarget=aws` nada novo entra nela: troque para `local` para gerar registros |
 | No modo `lambda`, nenhuma notificação aparece | Veja o runner (`kubectl logs deploy/notifications-function-local`), o `sqs-bridge` e a DLQ. Na AWS, os CloudWatch Logs da função |
 | Mudei o código de um serviço e a tela não mudou | A imagem em uso é a do GHCR. Publique (o CI constrói) e rode `kubectl rollout restart deploy/<serviço>`. No k3s, para testar uma imagem local: `docker save <imagem> \| sudo k3s ctr images import -` com `--set <serviço>.image.tag=<tag> --set <serviço>.image.pullPolicy=Never` |
 | `ImagePullBackOff` com `denied` que persiste por vários minutos | O pacote no GHCR ficou privado (GitHub → Packages → Change visibility → Public) ou o cluster não alcança `ghcr.io` |
