@@ -35,15 +35,15 @@ Part 3 — connect the cluster:
 
 9. `cd ../orchestration`, then:
    ```bash
-   helm upgrade fiap-games . --kubeconfig <kubeconfig> --reuse-values \
-     --set global.aws.enabled=true --set global.aws.region=us-east-2 \
+   helm upgrade fiap-games . --kubeconfig <kubeconfig> --reset-then-reuse-values \
+     --set global.notifications.processor=lambda --set global.aws.region=us-east-2 \
      --set global.aws.queueUrl=<QueueUrl> \
      --set global.aws.notificationsTable=<NotificationsTableName> \
      --set aws.bridge.accessKeyId=<id> --set aws.bridge.secretAccessKey=<secret> \
      --set aws.reader.accessKeyId=<id> --set aws.reader.secretAccessKey=<secret>
    ```
 10. `kubectl wait -n fiap-games --for=condition=ready pod --all --timeout=240s` — 15 pods, now including `sqs-bridge` and `notifications-api`.
-11. `EXPECT_NOTIFICATIONS=1 scripts/smoke.sh <gateway url>` — expect `23 passed, 0 failed`.
+11. `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh <gateway url>` — expect `23 passed, 0 failed`. To go back to the cluster processing notifications itself, `--set global.notifications.processor=local` (or `both` to compare); see `notes.md` 106.
 
 ## 4. What went wrong, and why
 

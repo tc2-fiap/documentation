@@ -82,7 +82,7 @@ helm install fiap-games .
 
 `helm dependency update` is required after cloning (or after any subchart change) — it's what actually resolves the seven `file://../*/k8s` dependencies in `Chart.yaml` into `charts/*.tgz` for Helm to install.
 
-This brings up 13 pods: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, the Kong API Gateway, the five always-on backend services (users, catalog, orders, payments, platform) plus the frontend, all in the `fiap-games` namespace, all reached through the one gateway at `http://localhost`.
+This brings up 14 pods: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, the Kong API Gateway, the six always-on backend services (users, catalog, orders, payments, notifications, platform) plus the frontend, all in the `fiap-games` namespace, all reached through the one gateway at `http://localhost`.
 
 ## 5. Verify
 
@@ -90,7 +90,7 @@ This brings up 13 pods: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana,
 kubectl get pods -n fiap-games
 ```
 
-Expect 13 pods (15 with the optional AWS notifications — see `orchestration/README.en-US.md`), all `Running`, all `RESTARTS` at `0`. A restart here almost always means a service started before Postgres or RabbitMQ was ready — every DB-backed service carries a `wait-for-postgres` init container specifically to prevent that, so a restart is a real signal worth investigating, not a transient to retry past. `platform-api` has no database, so it has no such init container and no such failure mode.
+Expect 14 pods (15 with the Lambda path, `global.notifications.processor=lambda` or `both` — see `orchestration/README.en-US.md`), all `Running`, all `RESTARTS` at `0`. A restart here almost always means a service started before Postgres or RabbitMQ was ready — every DB-backed service carries a `wait-for-postgres` init container specifically to prevent that, so a restart is a real signal worth investigating, not a transient to retry past. `platform-api` has no database, so it has no such init container and no such failure mode.
 
 ```bash
 kubectl wait --namespace fiap-games --for=condition=ready pod --all --timeout=180s
@@ -274,7 +274,7 @@ Every backend repo and the frontend also run alone via their own `docker-compose
 | The same `denied` error persists for several minutes, or `kubectl get pods -w` never shows it recovering | Either the GHCR package for that repo was made private again (GitHub → repo → Packages → that package's settings → Change visibility → Public), or the cluster has no outbound internet access to `ghcr.io` at all — check the same connectivity `postgres`/`rabbitmq`'s Docker Hub pulls already depend on |
 | The "System Health" page (`/admin/system`) shows `sha`/`buildTime` as `unknown` for some service | That service's most recent CI build ran without `.git` in its Docker context (shouldn't happen with the current Dockerfiles, which build from repo root) — check that repo's `docker-build-and-push` CI run rather than anything local, since the image now always comes from GHCR |
 | Google button never appears | Expected with no `Google:ClientId` configured — `GET /api/users/config` reports `googleSignInEnabled: false` and the frontend hides it deliberately, rather than showing a button guaranteed to fail |
-| No email arrives despite `EmailProvider=resend` | Emails are sent by the `notifications-function` Lambda, not by a cluster pod (and only when `global.aws.enabled` is on). Check its CloudWatch Logs and the dead-letter queue; a missing/invalid `ResendApiKey` fails the send and is recorded as `Failed` on the notification row itself (visible via the admin notifications endpoint), not silently swallowed. See `notifications-function`'s README |
+| No email arrives despite `EmailProvider=resend` | Who sends is `global.notifications.processor`: `local` (the default) means `notifications-api` itself (check its logs), `lambda` the `notifications-function` Lambda (only then, and `both` for both); the admin screen's *Processed by* badge says which handled each one. For the Lambda, check its CloudWatch Logs and the dead-letter queue; a missing/invalid `ResendApiKey` fails the send and is recorded as `Failed` on the notification row itself (visible via the admin notifications endpoint), not silently swallowed. See `notifications-function`'s README |
 | `kind create cluster` stops at "Preparing nodes", or the node's `kubelet` is killed in a loop (`status=9/KILL`) | Seen on one machine and not explained: see the [incident report](../technical-assessment/KIND_STARTUP_FAILURE.en-US.md) for what was ruled out and what to capture. Any other Kubernetes works too (k3s, minikube): see `orchestration`'s README, "Running on a cluster other than kind" |
 | Lambda, SQS, DynamoDB or CloudFormation answer `explicit deny in a service control policy` | The AWS account is assigned to one region and the command ran in another. Use the assigned region (`us-east-2` here); see the [AWS walkthrough](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.en-US.md) |
 | Catalog prices show in BRL even with the toggle set to English | `GET /api/quotations/usd-brl` returned `409` — both Frankfurter and ExchangeRate-API are unreachable (usually a cluster with no outbound internet access); the frontend degrades to native BRL by design rather than showing a broken price, see `catalog-api` logs for which provider failed and why |

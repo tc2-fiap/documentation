@@ -35,7 +35,7 @@ helm dependency update
 helm install fiap-games .
 ```
 
-Isso sobe 13 pods (cinco serviços de backend, o frontend, e Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana e o gateway Kong; 15 com as notificações AWS opcionais) a partir de um cluster limpo, sem nenhum reinício, acessados por uma única URL base do gateway Kong. Veja [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) ([English](getting-started/GETTING_STARTED.en-US.md)) para o passo de clonagem completo, os pré-requisitos, a verificação e um passo a passo de demonstração.
+Isso sobe 14 pods (seis serviços de backend, o frontend, e Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana e o gateway Kong; 15 quando as notificações rodam na AWS Lambda) a partir de um cluster limpo, sem nenhum reinício, acessados por uma única URL base do gateway Kong. Veja [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) ([English](getting-started/GETTING_STARTED.en-US.md)) para o passo de clonagem completo, os pré-requisitos, a verificação e um passo a passo de demonstração.
 
 Cada repositório de serviço também roda de forma independente via seu próprio `docker-compose.yml` — veja o `README.md` daquele repositório.
 
