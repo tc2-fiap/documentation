@@ -214,7 +214,7 @@ No Compose, o destino do `sqs-bridge` é dado por `SQS_QUEUE_URL` (e `SQS_SERVIC
 
 ### Lambda na AWS
 
-Implante a função, crie as duas chaves de acesso e passe os valores ao chart: o passo a passo está em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md). Depois, `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh <url>` confere a cadeia. No Compose, as mesmas informações vão no `compose/.env` (`SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE`, `AWS_REGION` e as chaves `BRIDGE_AWS_*` e `READER_AWS_*`; veja o `.env.example`) e o comando é `docker compose --profile aws up -d`.
+Implante a função, crie as duas chaves de acesso e passe os valores ao chart: o passo a passo está em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md). Depois, `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh http://localhost:30080` confere a cadeia (esse é o gateway do k3s; no Compose, `http://localhost`). No Compose, as mesmas informações vão no `compose/.env` (`SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE`, `AWS_REGION` e as chaves `BRIDGE_AWS_*` e `READER_AWS_*`; veja o `.env.example`) e o comando é `docker compose --profile aws up -d`.
 
 ### Voltar ao modo padrão
 
@@ -405,10 +405,10 @@ sam delete --stack-name fiap-games-notifications   # só se implantou a Lambda; 
 | Troquei o modo ou os valores da AWS e as notificações continuam indo para o lugar antigo | ConfigMap e Secret mudados não reiniciam os pods: `kubectl -n fiap-games rollout restart deploy/sqs-bridge deploy/notifications-api` |
 | A aba *Lambda local* ficou vazia | Ela lista o que a Lambda local processou. Os dados ficam no volume `dynamodb-local-data` e sobrevivem a reiniciar o pod; só se perdem se o volume for apagado (`helm uninstall`, `kubectl delete pvc`). Com o `lambdaTarget=aws` nada novo entra nela: troque para `local` para gerar registros |
 | No modo `lambda`, nenhuma notificação aparece | Veja o runner (`kubectl logs deploy/notifications-function-local`), o `sqs-bridge` e a DLQ. Na AWS, os CloudWatch Logs da função |
-| Mudei o código de um serviço e a tela não mudou | A imagem em uso é a do GHCR. Publique (o CI constrói) e rode `kubectl rollout restart deploy/<serviço>`. No k3s, para testar uma imagem local: `docker save <imagem> \| sudo k3s ctr images import -` com `--set <serviço>.image.tag=<tag> --set <serviço>.image.pullPolicy=Never` |
+| Mudei o código de um serviço e a tela não mudou | A imagem em uso é a do GHCR. Publique (o CI constrói) e rode `kubectl -n fiap-games rollout restart deploy/users-api` (ou o serviço que mudou). No k3s, para testar uma imagem local: `docker save ghcr.io/tc2-fiap/users-api:local-test \| sudo k3s ctr images import -` com `--set users-api.image.tag=local-test --set users-api.image.pullPolicy=Never` |
 | `ImagePullBackOff` com `denied` que persiste por vários minutos | O pacote no GHCR ficou privado (GitHub → Packages → Change visibility → Public) ou o cluster não alcança `ghcr.io` |
 | `sam build` falha com `No dotnet cli executable found!` | Use `make build` em `notifications-function` (publica num contêiner) e depois `sam deploy` |
-| `explicit deny in a service control policy` na AWS | A conta é atribuída a uma região e o comando rodou em outra. Use `us-east-2` |
+| `explicit deny in a service control policy` na AWS | O serviço não está liberado para a conta nessa região. Rode a sonda em outras regiões (seção "Perfil e região da AWS" do [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md)) e use uma com `0 bloqueado(s)` |
 | `/admin/system` mostra `sha` e `buildTime` como `unknown` | A imagem foi construída sem o `.git` no contexto. Confira o job de build daquele repositório no CI |
 | O botão do Google não aparece | Esperado sem `Google:ClientId`: `GET /api/users/config` informa `googleSignInEnabled: false` |
 | Nenhum e-mail chega com `EmailProvider=resend` | Quem envia depende do `processor`: `local` é o `notifications-api`; `lambda` é a função. Uma `ResendApiKey` inválida marca a notificação como `Failed` |

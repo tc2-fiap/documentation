@@ -34,7 +34,7 @@ Só precisa de Docker. O SDK do .NET roda num contêiner (`mcr.microsoft.com/dot
 Para um projeto só, com SDK local e Docker acessível:
 
 ```bash
-cd <repo>/tests/<projeto>
+cd users-api/tests/FiapGames.Users.Tests
 dotnet test --collect:"XPlat Code Coverage" --settings coverlet.runsettings
 ```
 
