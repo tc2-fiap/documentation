@@ -1,4 +1,7 @@
-# Need to check if its worth if to implement:
+# MediatR for in-process application events (idea, not built)
+
+Not part of the system today: a sketch of what in-process domain events with MediatR would look like in a service, kept here until it is decided whether it is worth adding. The services publish integration events through MassTransit; this would only add events *inside* one service.
+
 
 Implement **MediatR** in this .NET 10 application for **in-process application events only**.
 

@@ -1,8 +1,8 @@
-# Future feature: USD-equivalent price display
+# USD-equivalent price display (implemented)
 
 **Status: implemented — see `../spec/notes.md` 39.** Every price is still BRL end-to-end exactly as this document originally scoped (`catalog-api`/`orders-api`/`payments-api` keep a plain currency-agnostic `decimal`, no DTO field, no settlement change). What shipped stayed even narrower than sketched below: one `catalog-api` endpoint (`GET /api/quotations/usd-brl`) proxies the rate, and the frontend converts for display when the language toggle is English. Two corrections worth keeping as reference: Frankfurter's real API doesn't match this doc's example below (`v2/rate/.../amount=` returns `422`; the working shape is `v1/latest?base=USD&symbols=BRL`, the `FrankfurterQuotationProvider` recommendation below still held), and ExchangeRate-API is used as the automatic fallback, not an either/or choice.
 
-## Scope, if built
+## Scope
 
 This would be a **read-only conversion for display only**. `Order.Price` stays the single source of truth in BRL; the payment gateway's deterministic price rule keys off the same BRL decimal it does today. Nothing about purchase, settlement, or the payment rule changes — a quoted USD figure would be advisory only (e.g. a small "(~US$ 5.53)" next to a catalog card's `R$ 29,99`), never a value the client can act on or the backend needs to trust.
 
@@ -51,7 +51,7 @@ curl -s https://open.er-api.com/v6/latest/BRL | jq '.rates.USD * 100'
 
 **Frankfurter** is the simpler integration for this project specifically, since it takes the amount directly rather than requiring the caller to multiply by a raw rate.
 
-## Where this would plug in, if built
+## Where it plugs in
 
 - Likely lives in `catalog-api` (it already owns `Game.Price`) as a thin proxy/cache in front of Frankfurter, rather than having the frontend call a third-party API directly from the browser — keeps the API key/rate-limit surface (if the provider ever requires one) server-side, and gives one place to cache a daily rate instead of one fetch per page load.
 - Frontend: a small addition next to `formatPrice()` in `src/utils/currency.ts` (`repos/frontend/`), rendered only if the conversion is available — degrading gracefully to R$-only if the rate lookup fails or is slow, the same "off means off" pattern already used for the Google sign-in button and Resend email.
