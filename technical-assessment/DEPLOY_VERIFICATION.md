@@ -40,7 +40,7 @@ Com `global.aws.local.enabled=true` (ou `make local-aws` no Compose), o `notific
 kubectl -n fiap-games rollout restart deploy/notifications-function-local
 kubectl -n fiap-games rollout status deploy/notifications-function-local
 kubectl -n fiap-games logs deploy/notifications-function-local --tail=20   # "local notifications-function ready: queue ..." na subida
-EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh http://localhost:30080         # Welcome e PurchaseConfirmation com source=lambda
+EXPECT_NOTIFICATIONS=lambda-local scripts/smoke.sh http://localhost:30080   # Welcome e PurchaseConfirmation com source=lambda-local (com a AWS real, EXPECT_NOTIFICATIONS=lambda)
 ```
 
 Como no resto do sistema, confira que o pod novo realmente subiu com a imagem nova (veja a seção de verificação abaixo) antes de concluir que a correção chegou ao cluster.

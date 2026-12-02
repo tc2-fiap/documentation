@@ -159,7 +159,7 @@ A função pode rodar de duas formas, com o mesmo código e o mesmo contrato:
 | **AWS local** | ElasticMQ (SQS), DynamoDB Local e o runner `notifications-function-local`, dentro do cluster ou do Compose | Helm: `global.aws.local.enabled=true`. Compose: `make local-aws` |
 | **AWS** | Lambda, SQS e DynamoDB na conta AWS (us-east-2) | `global.aws.queueUrl`, `global.aws.notificationsTable`, `aws.bridge.*` e `aws.reader.*` (passo a passo em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md)) |
 
-Toda notificação tem um **`source`** (`local` ou `lambda`). Na área de admin ele aparece como o selo **Processado por**, como filtro em *Eventos do Sistema* e no detalhe de cada pedido.
+Toda notificação tem um **`source`**: `local` (o `notifications-api` no cluster), `lambda` (a função na AWS) ou `lambda-local` (a mesma função no runner local). Na área de admin ele aparece como o selo **Processado por** (*Local (cluster)*, *AWS Lambda* ou *Lambda local*), como filtro em *Eventos do Sistema* e no detalhe de cada pedido.
 
 ### AWS local no Kubernetes
 
@@ -170,7 +170,7 @@ helm upgrade fiap-games . --reset-then-reuse-values \
   --set global.notifications.processor=lambda \
   --set global.aws.local.enabled=true
 kubectl -n fiap-games wait --for=condition=ready pod --all --timeout=240s
-EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh http://localhost:30080     # 52 checagens
+EXPECT_NOTIFICATIONS=lambda-local scripts/smoke.sh http://localhost:30080     # 52 checagens
 ```
 
 Entram quatro pods: `sqs-bridge`, `elasticmq`, `dynamodb-local` e `notifications-function-local` (18 no total). O runner cria sozinho a fila, a fila de mensagens mortas (DLQ) e as duas tabelas, e passa cada lote de até 10 mensagens para a função, como o Lambda faz. Uma mensagem que a função não consegue tratar volta para a fila e, depois de 5 tentativas, vai para a DLQ.
@@ -205,7 +205,7 @@ cd orchestration/compose
 make local-aws      # sobe o sistema e o perfil local-aws, com NOTIFICATIONS_PROCESSOR=lambda
 ```
 
-Para usar `both`, defina `NOTIFICATIONS_PROCESSOR=both` antes do comando.
+Para usar `both`, defina `NOTIFICATIONS_PROCESSOR=both` antes do comando e confira com `EXPECT_NOTIFICATIONS=both-local`.
 
 ### Lambda na AWS
 
@@ -217,7 +217,7 @@ Implante a função, crie as duas chaves de acesso e passe os valores ao chart: 
 helm upgrade fiap-games . --reset-then-reuse-values --set global.notifications.processor=local
 ```
 
-O `EXPECT_NOTIFICATIONS=local|lambda|both` do `smoke.sh` confere o modo escolhido.
+O `EXPECT_NOTIFICATIONS` do `smoke.sh` confere o modo escolhido: `local`, `lambda` (AWS real), `lambda-local` (AWS local), `both` (`local` + `lambda`) ou `both-local` (`local` + `lambda-local`).
 
 ## 6. Percorrer o sistema
 

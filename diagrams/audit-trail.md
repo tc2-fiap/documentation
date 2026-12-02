@@ -7,7 +7,7 @@ flowchart TB
     Admin["Admin (frontend)"] --> OA["GET /api/orders/admin\n(pedidos de todos os usuários)"]
     Admin --> OE["GET /api/orders/{id}/events\n(orders-api)"]
     Admin --> PA["GET /api/payments/{orderId}\n(payments-api)"]
-    Admin --> NA["GET /api/notifications?orderId=\n(notifications-api)\ncada item traz source: local ou lambda"]
+    Admin --> NA["GET /api/notifications?orderId=\n(notifications-api)\ncada item traz source: local, lambda ou lambda-local"]
     NA -.->|"processador local ou both"| PG[("PostgreSQL")]
     NA -.->|"processador lambda ou both"| DY[("DynamoDB")]
 ```

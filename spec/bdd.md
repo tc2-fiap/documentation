@@ -646,7 +646,7 @@ An AWS Lambda triggered by SQS sends the emails, fed by `sqs-bridge` from Rabbit
 
 ## Feature: Notifications processor and source (Phase 3)
 
-Who processes the welcome and purchase notifications is one setting, `global.notifications.processor` (`Notifications__Processor` in `notifications-api`): `local` (default), `lambda` or `both` (`notes.md` 106). Every notification carries a `source`.
+Who processes the welcome and purchase notifications is one setting, `global.notifications.processor` (`Notifications__Processor` in `notifications-api`): `local` (default), `lambda` or `both` (`notes.md` 106). Every notification carries a `source`: `local` (processed by `notifications-api`), `lambda` (the function on AWS) or `lambda-local` (the same function on the local SQS / DynamoDB stand-in, `notes.md` 114, 117).
 
 ```gherkin
   Scenario: By default the cluster processes notifications itself
@@ -662,17 +662,24 @@ Who processes the welcome and purchase notifications is one setting, `global.not
     Then the Lambda records the notifications in DynamoDB with source "lambda"
     And notifications-api only reads them back, and consumes no UserCreatedEvent or PaymentProcessedEvent
 
+  Scenario: The local stand-in processes them without an AWS account
+    Given the processor is lambda and global.aws.local.enabled is true (or make local-aws on Compose)
+    When a user registers and buys a game
+    Then the runner hands the queued messages to the same function, which records them in DynamoDB Local with source "lambda-local"
+    And notifications-api reads them back from DynamoDB Local
+    And a message the function cannot handle ends in the dead-letter queue after five receives
+
   Scenario: Both processors can run at once, to compare them
     Given the processor is both
     When a user registers and buys a game
-    Then the same purchase has two notifications, one with source "local" and one with source "lambda"
+    Then the same purchase has two notifications, one with source "local" and one with source "lambda" (or "lambda-local" on the local stand-in)
     And the admin list merges them newest first
     And nothing de-duplicates them across sources
 
   Scenario: The admin sees who processed each notification
-    Given notifications from both sources exist
+    Given notifications from the three sources exist
     When an admin opens the system events page or an order's detail
-    Then each notification shows a "processed by" badge
+    Then each notification shows a "processed by" badge: "Local (cluster)", "AWS Lambda" or "Lambda local"
     And the events page can be filtered by it
 
   Scenario: A wrong setting is refused instead of silently ignored

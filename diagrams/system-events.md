@@ -7,7 +7,7 @@ flowchart TB
     AdminEvents["Admin (frontend) — /admin/events"] --> UE["GET /api/users/admin/events\n(users-api, tabela UserEvent)"]
     AdminEvents --> OAE["GET /api/orders/admin/events\n(orders-api, tabela OrderEvent)"]
     AdminEvents --> PAA["GET /api/payments/admin\n(payments-api, tabela Payment)"]
-    AdminEvents --> NAA["GET /api/notifications/admin\n(notifications-api)\ncada item traz source; filtro Processado por"]
+    AdminEvents --> NAA["GET /api/notifications/admin\n(notifications-api)\ncada item traz source (local, lambda ou lambda-local); filtro Processado por"]
     NAA -.->|"processador local ou both"| PG[("PostgreSQL")]
     NAA -.->|"processador lambda ou both"| DY[("DynamoDB")]
 ```

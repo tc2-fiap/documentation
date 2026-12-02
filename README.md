@@ -26,7 +26,7 @@ As notificações têm três formas de rodar, escolhidas por configuração:
 | `lambda`, AWS local | a função `notifications-function` rodando num runner, com SQS (ElasticMQ) e DynamoDB Local | Helm: `--set global.notifications.processor=lambda --set global.aws.local.enabled=true`. Compose: `make local-aws` |
 | `lambda`, AWS | a AWS Lambda, alimentada por SQS, gravando no DynamoDB (us-east-2) | fila, tabela e chaves de acesso, em [`AWS_DEPLOY_WALKTHROUGH.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) |
 
-`both` liga o `local` e o `lambda` ao mesmo tempo, e cada evento gera duas notificações. Toda notificação traz um campo `source` (`local` ou `lambda`) que a tela de admin mostra.
+`both` liga o `local` e o `lambda` ao mesmo tempo, e cada evento gera duas notificações. Toda notificação traz um campo `source` que a tela de admin mostra: `local` (processada no cluster), `lambda` (a função na AWS) ou `lambda-local` (a mesma função no runner local).
 
 ## Onde ler
 

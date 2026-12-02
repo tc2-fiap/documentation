@@ -1630,3 +1630,12 @@ That split the real need into two genuinely different, separately-scoped capabil
 
 **Revisit if:** someone needs to read the exact Phase 2 text, in which case `git show e5e98fe:<path>` has it.
 
+## 117. The notification `source` has three values: `local`, `lambda` and `lambda-local`
+
+**Context.** Entry 106 gave every notification a `source` (`local` or `lambda`) so an operator could see who processed it. Entry 114 added a local stand-in for the AWS side: the same function, run by a runner against ElasticMQ and DynamoDB Local. Both write through the function, so both would have said `lambda`, and the admin screen could not tell a notification processed on AWS from one processed on the laptop.
+
+**Decision.** `source` is one of `local` (`notifications-api` in the cluster, Postgres), `lambda` (the function on AWS) or `lambda-local` (the function on the local stand-in). The function takes the value from `NOTIFICATION_SOURCE` and writes `lambda` when it is unset, so Lambda needs no configuration; the runner defaults it to `lambda-local`, and the chart and the Compose file set it explicitly. Only those two function values are accepted. The admin badge and filter show "Local (cluster)", "AWS Lambda" and "Lambda local". `scripts/smoke.sh` accepts `EXPECT_NOTIFICATIONS=local|lambda|lambda-local|both|both-local` (`1` stays an alias of `lambda`).
+
+**Rejected.** Inferring the environment from the table name or the endpoint (it breaks as soon as a name or an address changes, and the reader would need to know both); a second field such as `environment` next to `source` (two dimensions for one fact the operator wants to see at a glance, and every consumer would have to combine them).
+
+**Revisit if:** a fourth processor appears (another cloud, another emulator), at which point a closed list of values in a shared contract is worth more than an enum repeated in the function, the API and the frontend.

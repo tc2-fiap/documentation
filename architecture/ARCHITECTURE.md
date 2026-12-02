@@ -116,7 +116,7 @@ A visão de auditoria é composta na tela de admin; nenhuma consulta junta schem
 - **Por pedido:** quatro endpoints de admin, um por serviço, cada um com o dado real do próprio serviço. Diagrama: [trilha de auditoria](../diagrams/audit-trail.md).
 - **De todo o sistema:** a página `/admin/events` filtra por origem, tipo, categoria e data, também a partir de endpoints "listar tudo" de cada serviço. Diagrama: [eventos do sistema](../diagrams/system-events.md). Só o `users-api` precisou de uma tabela nova (`UserEvent`).
 
-A `UserProjection` existe porque o `PaymentProcessedEvent` traz só um `UserId` e o envio precisa do e-mail. Cada notificação guarda o `source`, e as telas mostram um selo e um filtro "Processado por".
+A `UserProjection` existe porque o `PaymentProcessedEvent` traz só um `UserId` e o envio precisa do e-mail. Cada notificação guarda o `source` (`local`, `lambda` ou `lambda-local`), e as telas mostram um selo e um filtro "Processado por".
 
 ## 7. Qualidade
 
@@ -138,8 +138,8 @@ Uma configuração decide: `global.notifications.processor` no Helm, `NOTIFICATI
 | Valor | Quem processa | Onde guarda | `source` |
 |---|---|---|---|
 | `local` (padrão) | `notifications-api` | PostgreSQL | `local` |
-| `lambda` | `notifications-function`, via `sqs-bridge` e SQS | DynamoDB | `lambda` |
-| `both` | os dois; cada evento gera duas notificações | os dois | uma de cada |
+| `lambda` | `notifications-function`, via `sqs-bridge` e SQS | DynamoDB | `lambda` (AWS real) ou `lambda-local` (AWS local) |
+| `both` | os dois; cada evento gera duas notificações | os dois | `local` e `lambda` ou `lambda-local` |
 
 No modo `lambda` (e em `both`) a fila e o DynamoDB podem estar na AWS ou rodar no próprio ambiente:
 
@@ -157,6 +157,7 @@ O runner executa o mesmo código da `Function`. Ele faz long poll na fila, entre
 | `SQS_QUEUE_NAME`, `SQS_DLQ_NAME` | nomes das filas (padrão `fiap-notifications` e `fiap-notifications-dlq`) |
 | `SQS_VISIBILITY_TIMEOUT` | segundos até uma mensagem com falha voltar (padrão 10) |
 | `EMAIL_PROVIDER` | `console` (padrão) ou `resend` |
+| `NOTIFICATION_SOURCE` | valor gravado em `source` (padrão `lambda-local` no runner; a `Function` grava `lambda` quando a variável não existe) |
 
 Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam credenciais fictícias. Misturar o modo local com `global.aws.queueUrl` ou `aws.*` reais faz o chart recusar a instalação.
 

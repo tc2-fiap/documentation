@@ -50,7 +50,7 @@ São segredos: não vão para o chat nem para o git. Cada usuário IAM faz uma c
 
    No Docker Compose, as mesmas informações vão no `compose/.env` (`AWS_REGION`, `SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE`, `BRIDGE_AWS_*`, `READER_AWS_*`, `NOTIFICATIONS_PROCESSOR=lambda`) e o comando é `docker compose --profile aws up -d`.
 10. `kubectl wait -n fiap-games --for=condition=ready pod --all --timeout=240s`: 15 pods, agora com o `sqs-bridge`.
-11. `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh <url do gateway>`: confere que uma compra e um cadastro passaram por `sqs-bridge` → SQS → Lambda → DynamoDB e voltaram pelo `notifications-api`.
+11. `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh <url do gateway>`: confere que uma compra e um cadastro passaram por `sqs-bridge` → SQS → Lambda → DynamoDB e voltaram pelo `notifications-api` com `source = lambda`.
 
 Para voltar ao processamento no cluster, use `--set global.notifications.processor=local`; para comparar os dois, `both`.
 

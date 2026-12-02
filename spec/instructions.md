@@ -23,7 +23,7 @@ This document is the *what*; `notes.md` is the *why*. For what was actually buil
 > |---|---|---|
 > | §3 Repository layout | the original set | **+ `notifications-function` and `sqs-bridge`** (10 code repositories); run on `kind`, k3s, minikube or Compose |
 > | §4.1–4.4, 4.6 Users, Catalog, Orders, Payments, Platform | as specified | unchanged in behaviour except that Orders also publishes `OrderPaidEvent`; Catalog adds MongoDB reviews (with a derived rating, a *bought it* tag and moderation, all shown in the frontend) and a Redis cache; Users and Catalog expose `/metrics`; Orders adds `purchased/{gameId}` and Users `names` for the reviews |
-> | §4.5 NotificationsAPI | consumes the two events, sends, stores in Postgres | **a `local` / `lambda` / `both` processor chosen by setting; every notification has a `source`** |
+> | §4.5 NotificationsAPI | consumes the two events, sends, stores in Postgres | **a `local` / `lambda` / `both` processor chosen by setting; every notification has a `source` (`local`, `lambda` or `lambda-local`)** |
 > | §5–§7 Payments, price lookup, frontend | as specified | frontend adds the *processed by* badge and filter |
 > | §8 Event-driven communication | events consumed by `notifications-api` | the same events; `sqs-bridge` forwards them to SQS in `lambda`/`both` |
 > | §9 Kubernetes requirements | nginx-ingress, 4 NetworkPolicies | **Kong** (JWT at the edge), **14** NetworkPolicies (ingress and egress), Mongo, Redis, Prometheus, Grafana |
@@ -124,7 +124,7 @@ Sending moved out of this service. **`notifications-function`** (own repo; an AW
 
 **`sqs-bridge`** (own repo, one small pod) forwards the two events from RabbitMQ to the SQS queue, because a Lambda in the cloud cannot consume the cluster's RabbitMQ. **`notifications-api`** stays as an Admin-only, **read-only** view over the same DynamoDB table (`GET /api/notifications?orderId=`, `GET /api/notifications/admin`), so the admin audit screens keep working; it owns no database and still consumes `TokenRevokedEvent`.
 
-**Who processes is one setting** — `global.notifications.processor` = `local` (default: `notifications-api` itself consumes the events, sends and stores in its own Postgres schema, as before Phase 3), `lambda` (the path above) or `both` — and every notification carries a **`source`** (`local` | `lambda`) that the API returns and the admin screens show ([`notes.md`](notes.md) 106). A plain `helm install` needs no cloud account. The Lambda path **was deployed to AWS and verified end to end** (us-east-2; smoke test with the notifications chain) — see [`notes.md`](notes.md) 104.
+**Who processes is one setting** — `global.notifications.processor` = `local` (default: `notifications-api` itself consumes the events, sends and stores in its own Postgres schema, as before Phase 3), `lambda` (the path above) or `both` — and every notification carries a **`source`** (`local` = `notifications-api` in the cluster, `lambda` = the function on AWS, `lambda-local` = the same function on the local stand-in: ElasticMQ, DynamoDB Local and the runner) that the API returns and the admin screens show ([`notes.md`](notes.md) 106, 117). A plain `helm install` needs no cloud account. The Lambda path **was deployed to AWS and verified end to end** (us-east-2; smoke test with the notifications chain) — see [`notes.md`](notes.md) 104.
 
 ### 4.6 PlatformAPI
 
@@ -227,7 +227,7 @@ Full flows are specified as Gherkin scenarios in [`bdd.md`](bdd.md); this sectio
 
 ```
 UsersAPI ──UserCreatedEvent──▶ NotificationsAPI                                  ("welcome email"; processor local or both, source = local)
-                           └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (processor lambda or both, source = lambda)
+                           └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (processor lambda or both, source = lambda, or lambda-local on the local stand-in)
 ```
 
 **Purchase flow**
@@ -236,7 +236,7 @@ UsersAPI ──UserCreatedEvent──▶ NotificationsAPI                       
                                  ┌──▶ OrdersAPI          (Pending → Paid | Failed)
 OrdersAPI ──OrderPlacedEvent──▶ PaymentsAPI ──PaymentProcessedEvent──┤
                                  ├──▶ NotificationsAPI   (confirmation | failure notice; processor local or both, source = local)
-                                 └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (same; processor lambda or both, source = lambda)
+                                 └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (same; processor lambda or both, source = lambda or lambda-local)
 ```
 
 CatalogAPI appears in neither. It publishes and consumes no *purchase-flow* event — see the auth-infrastructure exception below, which is the one thing it (and PlatformAPI) does consume.
@@ -388,5 +388,5 @@ Still open:
 - [ ] Google sign-in issues the same JWT shape as password login, and auto-links to an existing password account by matching email. — the frontend's login page conditionally renders the button (confirmed hidden when unconfigured, via `GET /api/users/config`) and the backend endpoint fails cleanly (`401`, not a crash) with no client ID configured; the success path still needs a real Google OAuth client ID, which this local/academic deployment doesn't have.
 - [x] **Phase 3 — end to end through the gateway.** `scripts/smoke.sh` passes against the running system: JWT rules enforced at Kong, Redis-cached catalog, MongoDB reviews, Prometheus scraping both instrumented services and the Grafana dashboard provisioned, and a purchase that crosses RabbitMQ to `Paid`. — 21/21 on a real k3s cluster when first verified and, in a window when it started, on `kind` ([`notes.md`](notes.md) 103); 50/50 after the security Phase 3 ([`notes.md`](notes.md) 111), together with `scripts/security-test.sh` (83 checks, 0 findings).
 - [x] **Phase 3 — NetworkPolicies are enforced, not just present.** A pod with an unrelated label is blocked from Postgres, MongoDB, Redis, `users-api` and Prometheus; a pod labelled as `catalog-api` reaches exactly Postgres, MongoDB and Redis. — negative control on k3s.
-- [x] **Phase 3 — notifications processed locally, by the Lambda, or by both, each tagged with its `source`, and read back through `notifications-api`** (`EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh`). — verified on k3s: 23/23, 23/23 against the real Lambda in us-east-2, and 25/25 ([`notes.md`](notes.md) 104, 106).
+- [x] **Phase 3 — notifications processed locally, by the Lambda, or by both, each tagged with its `source`, and read back through `notifications-api`** (`EXPECT_NOTIFICATIONS=local|lambda|lambda-local|both|both-local scripts/smoke.sh`). — verified on k3s: 23/23, 23/23 against the real Lambda in us-east-2, and 25/25 ([`notes.md`](notes.md) 104, 106).
 - [x] **Phase 3 — game reviews in the frontend.** Stars and a comment, edit and delete, a *bought it* tag, reviewers' names checked with UsersAPI, the average recomputed by an event, the catalog sortable and filterable by rating, and admin moderation with a criterion and a reason: verified by `scripts/smoke.sh` (41/41 on k3s, [`notes.md`](notes.md) 108); the pages themselves were built but not looked at in a browser.
