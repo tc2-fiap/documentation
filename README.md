@@ -1,4 +1,4 @@
-> **Fase 3 (atual).** A documentação narrativa nova (a partir da Fase 3) é **só em português**; a da **Fase 2**, como era, está congelada em [`phase-2/`](phase-2/README.md). A versão em inglês deste índice é só um aviso: [`README.en-US.md`](README.en-US.md).
+> **Fase 3 (atual).** A documentação narrativa nova (a partir da Fase 3) é **só em português**; a da **Fase 2**, como era, está congelada em [`phase-2/`](phase-2/README.md).
 
 # FIAP Games
 
@@ -8,9 +8,9 @@ Este repositório — `documentation` — reúne a especificação, o registro d
 
 ## Por onde começar
 
-- **Quer rodar o sistema?** [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) — pré-requisitos, subida do cluster, verificação, um passo a passo completo de compra pela linha de comando e no navegador.
+- **Quer rodar o sistema?** [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) — pré-requisitos, subida do cluster, verificação, um passo a passo completo de compra pela linha de comando e no navegador.
 - **Quer ver o que mudou da Fase 2 para a Fase 3?** [`diagrams/evolution-phase-2-to-3.md`](diagrams/evolution-phase-2-to-3.md) — um único diagrama com o que é novo (verde), o que mudou (âmbar) e o que saiu (vermelho), e a documentação da Fase 2 como era em [`phase-2/`](phase-2/README.md).
-- **Quer entender o sistema primeiro?** [`ARCHITECTURE.pt-BR.md`](architecture/ARCHITECTURE.pt-BR.md) — como foi efetivamente construído, fluxos de eventos, detalhamento por serviço, implantação — não precisa de nenhum cluster rodando pra ler.
+- **Quer entender o sistema primeiro?** [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) — como foi efetivamente construído, fluxos de eventos, detalhamento por serviço, implantação — não precisa de nenhum cluster rodando pra ler.
 
 ## O sistema distribuído
 
@@ -36,7 +36,7 @@ helm dependency update
 helm install fiap-games .
 ```
 
-Isso sobe 14 pods (seis serviços de backend, o frontend, e Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana e o gateway Kong; 15 quando as notificações rodam na AWS Lambda) a partir de um cluster limpo, sem nenhum reinício, acessados por uma única URL base do gateway Kong. Veja [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) ([English](getting-started/GETTING_STARTED.en-US.md)) para o passo de clonagem completo, os pré-requisitos, a verificação e um passo a passo de demonstração.
+Isso sobe 14 pods (seis serviços de backend, o frontend, e Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana e o gateway Kong; 15 quando as notificações rodam na AWS Lambda) a partir de um cluster limpo, sem nenhum reinício, acessados por uma única URL base do gateway Kong. Veja [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) ([English](getting-started/GETTING_STARTED.md)) para o passo de clonagem completo, os pré-requisitos, a verificação e um passo a passo de demonstração.
 
 Cada repositório de serviço também roda de forma independente via seu próprio `docker-compose.yml` — veja o `README.md` daquele repositório.
 
@@ -50,20 +50,20 @@ Este repositório reúne toda especificação, registro de decisões e documenta
 
 | Documento | Conteúdo | Idiomas |
 |---|---|---|
-| [`DISCOVERIES.en-US.md`](discovers/DISCOVERIES.en-US.md) / [`.pt-BR`](discovers/DISCOVERIES.pt-BR.md) | Conceitos que surgiram durante a construção deste sistema, rastreados até sua origem real | Inglês, Português |
+| [`DISCOVERIES.md`](discovers/DISCOVERIES.md) | Conceitos que surgiram durante a construção deste sistema, rastreados até sua origem real | Português |
 | [`instructions.md`](spec/instructions.md) | A especificação — arquitetura, responsabilidades de cada serviço, contratos de eventos, requisitos de Kubernetes, critérios de aceitação (marcados conforme verificados) | Somente inglês |
 | [`notes.md`](spec/notes.md) | Registro de decisões — por que cada escolha foi feita, o que foi rejeitado, e o que a reabriria | Somente inglês |
 | [`bdd.md`](spec/bdd.md) | Cenários de aceitação em Gherkin cobrindo os fluxos de eventos, o ciclo de vida do pedido e a forma da implantação | Somente inglês |
-| [`OVERVIEW.pt-BR.md`](context/OVERVIEW.pt-BR.md) | Por que este sistema existe e o que ele entrega (Fase 3, atual) | Português |
-| [`ARCHITECTURE.pt-BR.md`](architecture/ARCHITECTURE.pt-BR.md) | Como foi efetivamente construído — arquitetura da solução, fluxos de eventos, detalhamento por serviço, e a evolução da Fase 2 para a Fase 3 (Fase 3, atual) | Português |
-| [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) | Pré-requisitos, subida em k3s, Docker Compose, kind ou minikube, escolha de quem processa as notificações, verificação, passo a passo de demonstração (Fase 3, atual) | Português |
-| [`phase-2/`](phase-2/README.md) | A documentação da **Fase 2** congelada: arquitetura, visão geral, primeiros passos, especificação e os diagramas originais | Português / inglês (cópia fiel) |
+| [`OVERVIEW.md`](context/OVERVIEW.md) | Por que este sistema existe e o que ele entrega (Fase 3, atual) | Português |
+| [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) | Como foi efetivamente construído — arquitetura da solução, fluxos de eventos, detalhamento por serviço, e a evolução da Fase 2 para a Fase 3 (Fase 3, atual) | Português |
+| [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) | Pré-requisitos, subida em k3s, Docker Compose, kind ou minikube, escolha de quem processa as notificações, verificação, passo a passo de demonstração (Fase 3, atual) | Português |
+| [`phase-2/`](phase-2/README.md) | A documentação da **Fase 2** congelada: arquitetura, visão geral, primeiros passos, especificação e os diagramas originais | Português (cópia fiel) |
 | [`diagrams/`](diagrams/evolution-phase-2-to-3.md) | Os diagramas da Fase 3 e o diagrama de **evolução** Fase 2 → Fase 3 (verde: novo; âmbar: mudou; vermelho: saiu) | Português |
-| [`SECURITY_REPORT.pt-BR.md`](security/SECURITY_REPORT.pt-BR.md) | Varredura de segurança: o que foi medido, o que foi corrigido e reverificado, os riscos aceitos e o que ficou adiado (fase 3) | Português |
-| [`DEPLOY_VERIFICATION.en-US.md`](technical-assessment/DEPLOY_VERIFICATION.en-US.md) / [`.pt-BR`](technical-assessment/DEPLOY_VERIFICATION.pt-BR.md) | Reimplantar um serviço depois de uma alteração de código, e como verificar de verdade que a reconstrução chegou ao cluster em execução (não apenas assumir isso) | Inglês, Português |
-| [`KIND_STARTUP_FAILURE.en-US.md`](technical-assessment/KIND_STARTUP_FAILURE.en-US.md) / [`.pt-BR`](technical-assessment/KIND_STARTUP_FAILURE.pt-BR.md) | Relatório de incidente: o `kind` não subia em uma máquina — linha do tempo, o que foi descartado, o que capturar se voltar (causa desconhecida) | English, Português |
-| [`AWS_DEPLOY_WALKTHROUGH.en-US.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.en-US.md) / [`.pt-BR`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md) | Passo a passo do deploy real das notificações serverless na AWS: ordem dos comandos, o que deu errado (região), onde ver a Lambda executar | English, Português |
-| [`TEST_COVERAGE.en-US.md`](test-coverage/TEST_COVERAGE.en-US.md) / [`.pt-BR`](test-coverage/TEST_COVERAGE.pt-BR.md) | Cobertura de linhas medida, por serviço | Inglês, Português |
+| [`SECURITY_REPORT.md`](security/SECURITY_REPORT.md) | Varredura de segurança: o que foi medido, o que foi corrigido e reverificado, os riscos aceitos e o que ficou adiado (fase 3) | Português |
+| [`DEPLOY_VERIFICATION.md`](technical-assessment/DEPLOY_VERIFICATION.md) | Reimplantar um serviço depois de uma alteração de código, e como verificar de verdade que a reconstrução chegou ao cluster em execução (não apenas assumir isso) | Português |
+| [`KIND_STARTUP_FAILURE.md`](technical-assessment/KIND_STARTUP_FAILURE.md) | Relatório de incidente: o `kind` não subia em uma máquina — linha do tempo, o que foi descartado, o que capturar se voltar (causa desconhecida) | Português |
+| [`AWS_DEPLOY_WALKTHROUGH.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) | Passo a passo do deploy real das notificações serverless na AWS: ordem dos comandos, o que deu errado (região), onde ver a Lambda executar | Português |
+| [`TEST_COVERAGE.md`](test-coverage/TEST_COVERAGE.md) | Cobertura de linhas medida, por serviço | Português |
 | [`frontend/design/`](https://github.com/tc2-fiap/frontend/tree/main/design) | Identidade visual — tokens de cor, marca, logomarca, favicon — aplicados literalmente no frontend, mantidos no único repositório que os usa (`notes.md` 44) | Somente inglês |
 
 `instructions.md` é *o quê*. `notes.md` é *o porquê*. `bdd.md` é *como você saberia que funciona*. `OVERVIEW.md` é *por que existe*, `ARCHITECTURE.md` é *o que de fato foi construído*. `instructions.md`/`notes.md`/`bdd.md` permanecem em um único idioma — são uma especificação e um log de engenharia somente-acréscimo escritos durante a construção, não documentação narrativa voltada ao leitor (`notes.md` 35).
@@ -95,4 +95,4 @@ Algumas que divergem da leitura óbvia dos requisitos, cada uma justificada em `
 
 ## Contexto
 
-Projeto acadêmico (FIAP). O briefing original de requisitos está em português; esta documentação é bilíngue (inglês/português) em sua camada narrativa, e somente em inglês para a especificação técnica e o registro de decisões.
+Projeto acadêmico (FIAP). O briefing original de requisitos está em português; a documentação narrativa é só em português; a especificação técnica (`instructions.md`), o registro de decisões (`notes.md`) e os cenários (`bdd.md`) ficam em inglês.

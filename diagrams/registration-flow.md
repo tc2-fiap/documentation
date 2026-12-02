@@ -2,7 +2,7 @@
 
 > Versão da **Fase 3**. A da Fase 2, em que só o `notifications-api` tratava o evento e não havia escolha nem `source`, está congelada em [`../phase-2/diagrams/registration-flow.md`](../phase-2/diagrams/registration-flow.md). A diferença entre as duas está em [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md).
 
-`UserCreatedEvent`, do cadastro até o e-mail de boas-vindas, com a deduplicação cobrindo uma reentrega. **Quem trata o evento depende de `global.notifications.processor`** ([`notification-modes.md`](notification-modes.md)): o `notifications-api` (`local`, o padrão), a AWS Lambda (`lambda`) ou os dois (`both`, cada um com a sua notificação). Referenciado em `../architecture/ARCHITECTURE.pt-BR.md` §5.1.
+`UserCreatedEvent`, do cadastro até o e-mail de boas-vindas, com a deduplicação cobrindo uma reentrega. **Quem trata o evento depende de `global.notifications.processor`** ([`notification-modes.md`](notification-modes.md)): o `notifications-api` (`local`, o padrão), a AWS Lambda (`lambda`) ou os dois (`both`, cada um com a sua notificação). Referenciado em `../architecture/ARCHITECTURE.md` §5.1.
 
 ```mermaid
 sequenceDiagram

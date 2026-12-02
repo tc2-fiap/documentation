@@ -78,7 +78,7 @@ flowchart LR
 
 | Item | Fase 2 | Fase 3 | Decisão (`spec/notes.md`) | Onde está no código |
 |---|---|---|---|---|
-| Ponto de entrada | nginx-ingress, só roteia | **Kong** em modo DB-less: roteia, **valida o JWT** (HS256, pelo `iss`), limita a taxa e põe um id de correlação | 99 | `orchestration/templates/kong/` |
+| Ponto de entrada | nginx-ingress, só roteia | **Kong** em modo DB-less: roteia, **valida o JWT** (RS256, chave pública, pelo `iss`), limita a taxa e põe um id de correlação | 99 | `orchestration/templates/kong/` |
 | Rotas públicas | o Ingress apenas roteava | sem JWT só login, cadastro, config, webhooks de pagamento, `/` e `/grafana`; todas as outras rotas `/api/*` exigem o token já no Kong (os serviços continuam validando também) | 99 | `templates/kong/secret.yaml` |
 | Persistência | PostgreSQL só | PostgreSQL **+ MongoDB** (avaliações do `catalog-api`) | 100 | `catalog-api`, `templates/mongo/` |
 | Avaliações de jogos | não existiam | **telas no frontend** (estrelas, comentário, editar, página do jogo), nota derivada no jogo recalculada por **evento assíncrono**, **ordenar e filtrar o catálogo por nota**, etiqueta *comprou* (consulta ao `orders-api` e atualizada por `OrderPaidEvent` quando o jogo é comprado depois), nomes conferidos no `users-api` e **moderação** com critério e motivo | 100, 108, 109 | `catalog-api/`, `diagrams/review-flow.md` |

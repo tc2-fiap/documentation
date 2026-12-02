@@ -15,7 +15,7 @@ Two companion documents:
 | [`bdd.md`](bdd.md) | Acceptance-level behavior in Gherkin — the same role [`base-project/docs/behavior/behavior.md`](https://github.com/KainanGuerra/fiap-games/blob/main/docs/behavior/behavior.md) plays for the monolith. |
 | [`notes.md`](notes.md) | Decision record: *why* the design is this and not the alternative, including the rejected options and what would reopen each choice. |
 
-This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md); to run it, see [`GETTING_STARTED.pt-BR.md`](../getting-started/GETTING_STARTED.pt-BR.md) (both Portuguese-only since Phase 3).
+This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md); to run it, see [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md) (both Portuguese-only since Phase 3).
 
 > **Phase 3 (current).** This spec describes the system as it is now. The **Phase 2** spec, as it was, is frozen in [`../phase-2/spec/instructions.md`](../phase-2/spec/instructions.md), and [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md) draws the exact difference. Which sections are which:
 >
@@ -26,7 +26,7 @@ This document is the *what*; `notes.md` is the *why*. For what was actually buil
 > | §4.5 NotificationsAPI | consumes the two events, sends, stores in Postgres | **a `local` / `lambda` / `both` processor chosen by setting; every notification has a `source`** |
 > | §5–§7 Payments, price lookup, frontend | as specified | frontend adds the *processed by* badge and filter |
 > | §8 Event-driven communication | events consumed by `notifications-api` | the same events; `sqs-bridge` forwards them to SQS in `lambda`/`both` |
-> | §9 Kubernetes requirements | nginx-ingress, 4 NetworkPolicies | **Kong** (JWT at the edge), **12** NetworkPolicies, Mongo, Redis, Prometheus, Grafana |
+> | §9 Kubernetes requirements | nginx-ingress, 4 NetworkPolicies | **Kong** (JWT at the edge), **14** NetworkPolicies (ingress and egress), Mongo, Redis, Prometheus, Grafana |
 > | §14 Acceptance criteria | Phase 2 criteria | + Phase 3 criteria (smoke test; notifications processed locally, by the Lambda, or both) |
 
 ## 2. What carries over from `base-project`
@@ -38,8 +38,8 @@ Each new service should reuse the patterns already proven in the reference proje
 - **Global exception handling** — unhandled errors return a generic `ProblemDetails` with a trace id, never a stack trace, and are fully logged server-side.
 - **FluentValidation** at the request boundary; invalid input returns `400` with field-level errors.
 - **Structured logging** (Serilog or equivalent) — one JSON summary line per request, plus named-property business-event logs.
-- **JWT authentication** — `UsersAPI` is the only issuer; the other services validate the same token (shared symmetric secret) rather than re-implementing login.
-- **Automated tests** for application services and validators, with mocked dependencies — no test depends on a live database, broker, or payment provider.
+- **JWT authentication** — `UsersAPI` is the only issuer; the other services validate the same token with the RSA **public** key (RS256; only UsersAPI holds the private key, `notes.md` 111) rather than re-implementing login.
+- **Automated tests**: unit tests for application services and validators with mocked dependencies, and integration tests against a real PostgreSQL, MongoDB, DynamoDB Local and ElasticMQ started by Testcontainers, with each service's real `Program.cs` hosted in memory (only RabbitMQ is replaced, by MassTransit's in-memory harness; `notes.md` 113). No test calls a real payment provider or AWS.
 - **One Dockerfile per service**, multi-stage (SDK build → runtime), non-root user — same shape as [`base-project/Dockerfile`](https://github.com/KainanGuerra/fiap-games/blob/main/src/Api/FiapGames.Api/Dockerfile).
 
 What does **not** carry over: the modular-monolith host, the shared in-process `IModule` contract, and (for now) Terraform/Azure — see [§11](#11-local-only-scope).
@@ -213,7 +213,7 @@ Checkout has two entry points — `Add to Cart` then a `/cart` review, or a `Buy
 
 The **`Pending` → `Paid` transition must be visible in the UI** — that's what makes the asynchronous architecture legible to someone watching, instead of an implementation detail they have to take on faith. This is delivered by subscribing to the order's Server-Sent Events stream ([§4.3](#43-ordersapi)) rather than polling, so the transition appears the moment it happens instead of on the next poll tick. See [`notes.md`](notes.md) 53.
 
-The frontend talks to a **single base URL** and relies on Ingress path routing ([§9.1](#91-ingress-routing)), so it never needs to know that six backend services exist. It obtains a JWT from UsersAPI and sends it as `Authorization: Bearer <token>` on every subsequent call.
+The frontend talks to a **single base URL** and relies on Ingress path routing ([§9.1](#91-ingress-routing)), so it never needs to know that six backend services exist. Login sets an `HttpOnly; SameSite=Strict` session cookie (`fiap_session`) that the browser sends by itself, so the page never holds the token; a write authenticated only by that cookie must also carry `X-Requested-With` (CSRF, `notes.md` 111). Scripts and service-to-service calls still send `Authorization: Bearer <token>`, which takes precedence, and ask for the token in the login body with `X-Return-Token: true`.
 
 ## 8. Event-driven communication
 
@@ -272,7 +272,7 @@ Mandatory rules, non-negotiable per the assignment:
 
 - **No bare Pods.** Every workload is managed by a **Deployment**. A Pod created in isolation is not acceptable.
 - **ConfigMaps are mandatory** for all non-sensitive configuration — queue/exchange names, service base URLs (including Orders → Catalog), `PAYMENT_GATEWAY_PROVIDERS`, `PAYMENT_PROCESSING_DELAY_SECONDS`, `PAYMENT_POLLING_*`, log levels.
-- **Secrets are mandatory** for all sensitive configuration — Postgres connection strings, the JWT signing key, broker credentials, payment provider API keys and webhook signing secrets.
+- **Secrets are mandatory** for all sensitive configuration — Postgres connection strings, the JWT signing key, broker credentials, payment provider API keys and webhook signing secrets. **None has a default in the repository**: `scripts/gen-secrets.sh` generates them into a git-ignored `secrets.local.yaml` (or `compose/.env`) and the chart refuses to install without them (`notes.md` 111).
 - Each backend repo and the frontend repo carries its **own** `/k8s` folder at its root, holding that service's **Helm subchart** — Deployment, Service, ConfigMap, and Secret template. The chart's `templates/` *are* the manifests the requirement asks for; packaging them as a chart doesn't replace them.
 - The `orchestration` repo is the **Helm umbrella chart** that depends on the eight subcharts (the services, the frontend and `sqs-bridge`), plus what no single service owns: namespace, RabbitMQ, PostgreSQL, MongoDB, Redis, the Kong gateway, Prometheus and Grafana, and bring-up tooling.
 
@@ -344,7 +344,7 @@ The one exception to "local" would be the optional payment webhook ([§5.2](#52-
 | Outbox pattern | **Implemented** — transactional outbox in OrdersAPI ([§10](#10-non-functional-requirements)) |
 | Frontend | **React + Vite**, nginx container ([§7](#7-frontend)) |
 | Client entry point | **Single Kong API Gateway with path routing** ([§9.1](#91-ingress-routing)); originally nginx-ingress |
-| Service-to-service JWT trust | **Shared symmetric secret** in a k8s Secret, as in `base-project` |
+| Service-to-service JWT trust | **RS256**: the private key in a Secret mounted only in UsersAPI, the public key in a ConfigMap for everyone else and Kong (`notes.md` 111; originally a shared symmetric secret, `notes.md` 19) |
 | Manifest tooling | **Helm** — a subchart per repo, umbrella chart in `orchestration` ([§9](#9-kubernetes-requirements)) |
 | Sharing the kernel/auth code | **Duplicated per service**, not packaged |
 | Messaging library | **MassTransit** — supplies the EF Core outbox as configuration |
@@ -358,7 +358,7 @@ Still open:
 
 ## 14. Acceptance criteria
 
-- [x] Each of the six backend services builds, runs, and passes its own test suite independently. — 132 tests total (users 19, catalog 19, orders 35, payments 52, notifications 5, platform 2).
+- [x] Each of the six backend services builds, runs, and passes its own test suite independently. — 437 tests across the eight .NET projects (users 82, catalog 125, orders 56, payments 65, notifications 32, platform 37, notifications-function 29, sqs-bridge 11), 85.0% line coverage, none skipped (`scripts/test-all.sh`, `notes.md` 113).
 - [x] Each backend repo and the frontend repo has its own `Dockerfile` and its own `/k8s` folder at its root.
 - [x] `helm install` of the `orchestration` umbrella chart brings up the full environment (Postgres + RabbitMQ + six services + frontend + Ingress) from a clean cluster in one command. — verified: a fresh `helm uninstall` + PVC delete + `helm install` brought up all **9** pods (6 backends + Postgres + RabbitMQ + frontend) with **zero restarts** (an initContainer per DB-backed service waits for Postgres before migrating, closing a cold-start race — see `notes.md` 25; `platform-api` has no database, so it carries no such initContainer).
 - [x] No Pod exists outside a Deployment anywhere in the system.
@@ -384,7 +384,7 @@ Still open:
 - [x] An admin can view every user's orders and, per order, the full cross-service trail — the actual event payloads, the payment gateway's request/response, and the notification(s) sent — while a non-admin gets `403` from all four admin endpoints. — verified live end to end with a seeded admin account.
 - [x] Redelivering `OrderPlacedEvent` to `payments-api` does not create a second `Payment` row for the same order. — verified live with the replay tool; same `Payment.Id` before and after.
 - [ ] Google sign-in issues the same JWT shape as password login, and auto-links to an existing password account by matching email. — the frontend's login page conditionally renders the button (confirmed hidden when unconfigured, via `GET /api/users/config`) and the backend endpoint fails cleanly (`401`, not a crash) with no client ID configured; the success path still needs a real Google OAuth client ID, which this local/academic deployment doesn't have.
-- [x] **Phase 3 — end to end through the gateway.** `scripts/smoke.sh` passes against the running system: JWT rules enforced at Kong, Redis-cached catalog, MongoDB reviews, Prometheus scraping both instrumented services and the Grafana dashboard provisioned, and a purchase that crosses RabbitMQ to `Paid`. — 21/21 on a real k3s cluster and, in a window when it started, on `kind` ([`notes.md`](notes.md) 103).
+- [x] **Phase 3 — end to end through the gateway.** `scripts/smoke.sh` passes against the running system: JWT rules enforced at Kong, Redis-cached catalog, MongoDB reviews, Prometheus scraping both instrumented services and the Grafana dashboard provisioned, and a purchase that crosses RabbitMQ to `Paid`. — 21/21 on a real k3s cluster when first verified and, in a window when it started, on `kind` ([`notes.md`](notes.md) 103); 50/50 after the security Phase 3 ([`notes.md`](notes.md) 111), together with `scripts/security-test.sh` (83 checks, 0 findings).
 - [x] **Phase 3 — NetworkPolicies are enforced, not just present.** A pod with an unrelated label is blocked from Postgres, MongoDB, Redis, `users-api` and Prometheus; a pod labelled as `catalog-api` reaches exactly Postgres, MongoDB and Redis. — negative control on k3s.
 - [x] **Phase 3 — notifications processed locally, by the Lambda, or by both, each tagged with its `source`, and read back through `notifications-api`** (`EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh`). — verified on k3s: 23/23, 23/23 against the real Lambda in us-east-2, and 25/25 ([`notes.md`](notes.md) 104, 106).
 - [x] **Phase 3 — game reviews in the frontend.** Stars and a comment, edit and delete, a *bought it* tag, reviewers' names checked with UsersAPI, the average recomputed by an event, the catalog sortable and filterable by rating, and admin moderation with a criterion and a reason: verified by `scripts/smoke.sh` (41/41 on k3s, [`notes.md`](notes.md) 108); the pages themselves were built but not looked at in a browser.

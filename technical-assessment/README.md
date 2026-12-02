@@ -1,5 +1,5 @@
-# Technical Assessment
+# Avaliação técnica
 
-- **Redeploying one service and verifying the rebuild reached the cluster:** [English](DEPLOY_VERIFICATION.en-US.md) · [Português](DEPLOY_VERIFICATION.pt-BR.md)
-- **Incident report — `kind` would not start on one machine (cause unknown):** [English](KIND_STARTUP_FAILURE.en-US.md) · [Português](KIND_STARTUP_FAILURE.pt-BR.md)
-- **Walkthrough — deploying the serverless notifications to AWS (done, verified 23/23):** [English](AWS_DEPLOY_WALKTHROUGH.en-US.md) · [Português](AWS_DEPLOY_WALKTHROUGH.pt-BR.md)
+- **Reimplantar um serviço e verificar que o rebuild chegou ao cluster:** [`DEPLOY_VERIFICATION.md`](DEPLOY_VERIFICATION.md)
+- **Relatório de incidente: o `kind` não subia em uma máquina (causa desconhecida):** [`KIND_STARTUP_FAILURE.md`](KIND_STARTUP_FAILURE.md)
+- **Passo a passo: implantar as notificações serverless na AWS (feito e verificado, 23/23):** [`AWS_DEPLOY_WALKTHROUGH.md`](AWS_DEPLOY_WALKTHROUGH.md)

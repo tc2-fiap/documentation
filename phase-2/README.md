@@ -15,9 +15,9 @@ diff <(git show e5e98fe:<caminho>) phase-2/<caminho>   # só o aviso e os links 
 
 | Fase 2 (congelado) | Fase 3 (atual) | O que mudou |
 |---|---|---|
-| [`architecture/ARCHITECTURE.pt-BR.md`](architecture/ARCHITECTURE.pt-BR.md) | [`../architecture/ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md) | Kong no lugar do nginx-ingress, MongoDB, Redis, Prometheus/Grafana, notificações por Lambda ou local |
-| [`context/OVERVIEW.pt-BR.md`](context/OVERVIEW.pt-BR.md) | [`../context/OVERVIEW.pt-BR.md`](../context/OVERVIEW.pt-BR.md) | Escopo e entregáveis da Fase 3 |
-| [`getting-started/GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) | [`../getting-started/GETTING_STARTED.pt-BR.md`](../getting-started/GETTING_STARTED.pt-BR.md) | Subir em `kind`, k3s, minikube ou Docker Compose; escolher quem processa as notificações |
+| [`architecture/ARCHITECTURE.md`](architecture/ARCHITECTURE.md) | [`../architecture/ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) | Kong no lugar do nginx-ingress, MongoDB, Redis, Prometheus/Grafana, notificações por Lambda ou local |
+| [`context/OVERVIEW.md`](context/OVERVIEW.md) | [`../context/OVERVIEW.md`](../context/OVERVIEW.md) | Escopo e entregáveis da Fase 3 |
+| [`getting-started/GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) | [`../getting-started/GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md) | Subir em `kind`, k3s, minikube ou Docker Compose; escolher quem processa as notificações |
 | [`spec/instructions.md`](spec/instructions.md) | [`../spec/instructions.md`](../spec/instructions.md) | Seções novas ou alteradas pela Fase 3 estão marcadas na tabela de fases dele |
 | [`diagrams/service-topology.md`](diagrams/service-topology.md) | [`../diagrams/service-topology.md`](../diagrams/service-topology.md) | Topologia completa da Fase 3 |
 | [`diagrams/registration-flow.md`](diagrams/registration-flow.md) | [`../diagrams/registration-flow.md`](../diagrams/registration-flow.md) | Cadastro com os dois processadores de notificação |

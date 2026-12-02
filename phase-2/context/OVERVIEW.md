@@ -1,4 +1,4 @@
-> **Instantâneo congelado — Fase 2.** Cópia fiel de `context/OVERVIEW.pt-BR.md` no commit `e5e98fe` (fim da Fase 2), alterada só por este aviso e pelos links relativos. **Não é atualizada.** O estado atual (Fase 3) está em [`context/OVERVIEW.pt-BR.md`](../../context/OVERVIEW.pt-BR.md).
+> **Instantâneo congelado — Fase 2.** Cópia fiel de `context/OVERVIEW.pt-BR.md` no commit `e5e98fe` (fim da Fase 2), alterada só por este aviso e pelos links relativos. **Não é atualizada.** O estado atual (Fase 3) está em [`context/OVERVIEW.md`](../../context/OVERVIEW.md).
 
 # FIAP Games — Visão Geral
 
@@ -12,12 +12,12 @@ O foco aqui é o mesmo do [`base-project/docs/DOCUMENTATION.md`](https://github.
 
 | Arquivo | Conteúdo |
 |---|---|
-| [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md) | Como foi construído — arquitetura da solução, modelo de domínio, fluxos de eventos, RBAC, implantação |
-| [`GETTING_STARTED.pt-BR.md`](../getting-started/GETTING_STARTED.pt-BR.md) | Pré-requisitos, subida do cluster, verificação, um passo a passo de demonstração |
+| [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) | Como foi construído — arquitetura da solução, modelo de domínio, fluxos de eventos, RBAC, implantação |
+| [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md) | Pré-requisitos, subida do cluster, verificação, um passo a passo de demonstração |
 | [`instructions.md`](../spec/instructions.md) | A especificação — arquitetura, responsabilidades de cada serviço, contratos de eventos, critérios de aceitação (em inglês) |
 | [`notes.md`](../../spec/notes.md) | Registro de decisões — uma entrada por decisão fechada, cada uma com a alternativa rejeitada e o que a reabriria (em inglês) |
 | [`bdd.md`](../../spec/bdd.md) | Cenários de aceitação em Gherkin — a camada de aceitação do projeto (em inglês) |
-| [`TEST_COVERAGE.pt-BR.md`](../../test-coverage/TEST_COVERAGE.pt-BR.md) | Cobertura de linhas medida, por serviço |
+| [`TEST_COVERAGE.md`](../../test-coverage/TEST_COVERAGE.md) | Cobertura de linhas medida, por serviço |
 | [`frontend/design/`](https://github.com/tc2-fiap/frontend/tree/main/design) | Identidade visual — tokens de cor, marca, logomarca, favicon (aplicados literalmente no frontend) |
 | [`base-project/docs/DOCUMENTATION.md`](https://github.com/KainanGuerra/fiap-games/blob/main/docs/DOCUMENTATION.md) | Como o monólito de referência que este sistema substitui foi construído |
 

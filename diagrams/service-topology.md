@@ -2,7 +2,7 @@
 
 > Esta é a topologia **da Fase 3**. A da Fase 2 (nginx-ingress, nove pods) está congelada em [`../phase-2/diagrams/service-topology.md`](../phase-2/diagrams/service-topology.md), e [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md) mostra a diferença entre as duas num único desenho.
 
-Como uma requisição do navegador chega a cada serviço através do **Kong** (o API Gateway, que valida o JWT), e como os serviços se conectam entre si: leitura síncrona de preço, eventos via RabbitMQ, cada serviço transacional com seu próprio schema no Postgres, e os dados que não são transacionais (avaliações, cache) em MongoDB e Redis. Referenciado em `../architecture/ARCHITECTURE.pt-BR.md` §1.
+Como uma requisição do navegador chega a cada serviço através do **Kong** (o API Gateway, que valida o JWT), e como os serviços se conectam entre si: leitura síncrona de preço, eventos via RabbitMQ, cada serviço transacional com seu próprio schema no Postgres, e os dados que não são transacionais (avaliações, cache) em MongoDB e Redis. Referenciado em `../architecture/ARCHITECTURE.md` §1.
 
 Estas setas são também, literalmente, a lista de permissões das **12 `NetworkPolicy`** de `orchestration/templates/network-policy.yaml`, aplicadas pelo Calico no `kind` e verificadas no k3s com um teste de controle negativo: uma conexão que não está desenhada aqui é bloqueada.
 

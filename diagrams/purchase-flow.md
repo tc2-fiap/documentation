@@ -2,7 +2,7 @@
 
 > Versão da **Fase 3**. A da Fase 2, em que só o `notifications-api` tratava o `PaymentProcessedEvent`, está congelada em [`../phase-2/diagrams/purchase-flow.md`](../phase-2/diagrams/purchase-flow.md). A diferença entre as duas está em [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md). A parte de pedido e pagamento **não mudou** da Fase 2 para a Fase 3.
 
-Do `POST /api/orders` (agora entrando pelo Kong, que valida o JWT) até `Paid`/`Failed`: a leitura síncrona de preço no `catalog-api`, o outbox transacional publicando `OrderPlacedEvent`, a cobrança determinística no `payments-api`, e o `PaymentProcessedEvent` fechando o ciclo em `orders-api` e nas notificações, que **dependem de `global.notifications.processor`** ([`notification-modes.md`](notification-modes.md)). Referenciado em `../architecture/ARCHITECTURE.pt-BR.md` §5.2.
+Do `POST /api/orders` (agora entrando pelo Kong, que valida o JWT) até `Paid`/`Failed`: a leitura síncrona de preço no `catalog-api`, o outbox transacional publicando `OrderPlacedEvent`, a cobrança determinística no `payments-api`, e o `PaymentProcessedEvent` fechando o ciclo em `orders-api` e nas notificações, que **dependem de `global.notifications.processor`** ([`notification-modes.md`](notification-modes.md)). Referenciado em `../architecture/ARCHITECTURE.md` §5.2.
 
 ```mermaid
 sequenceDiagram
@@ -17,7 +17,7 @@ sequenceDiagram
     participant L as notifications-function (Lambda)
 
     C->>K: POST /api/orders {GameIds} + JWT
-    K->>K: valida o JWT (iss, HS256) e aplica o limite de taxa
+    K->>K: valida o JWT (iss, RS256) e aplica o limite de taxa
     K->>O: POST /api/orders
     O->>Cat: GET /api/catalog/{id}  (síncrono, uma vez por jogo pedido)
     Cat-->>O: preço

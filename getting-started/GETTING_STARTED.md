@@ -1,10 +1,10 @@
-> **Fase 3 (atual).** Este guia sobe o sistema da Fase 3: pelo `kind`, k3s, minikube ou Docker Compose, com a escolha de quem processa as notificações. O guia da **Fase 2**, que só conhecia o `kind`, está congelado em [`../phase-2/getting-started/GETTING_STARTED.pt-BR.md`](../phase-2/getting-started/GETTING_STARTED.pt-BR.md).
+> **Fase 3 (atual).** Este guia sobe o sistema da Fase 3: pelo `kind`, k3s, minikube ou Docker Compose, com a escolha de quem processa as notificações. O guia da **Fase 2**, que só conhecia o `kind`, está congelado em [`../phase-2/getting-started/GETTING_STARTED.md`](../phase-2/getting-started/GETTING_STARTED.md).
 
 # Primeiros Passos
 
 Suba todo o sistema distribuído localmente, verifique se está saudável e percorra uma compra completa — incluindo a trilha de auditoria de admin e as notificações — pelo navegador e pela linha de comando.
 
-Para entender a arquitetura, veja [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md) (e a evolução da Fase 2 para a Fase 3 em [`evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md)). Para entender por que ela tem essa forma, veja [`notes.md`](../spec/notes.md) (em inglês).
+Para entender a arquitetura, veja [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) (e a evolução da Fase 2 para a Fase 3 em [`evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md)). Para entender por que ela tem essa forma, veja [`notes.md`](../spec/notes.md) (em inglês).
 
 ## Pré-requisitos
 
@@ -16,11 +16,11 @@ Em todos os caminhos:
 
 Para rodar em Kubernetes (todos os caminhos, menos o Docker Compose): **kubectl** e **Helm** (v3.14 ou mais novo — o guia usa `--reset-then-reuse-values`), e o cluster do caminho que você escolher no [passo 2](#2-escolher-como-subir).
 
-Necessário só para rodar um único serviço isolado: **.NET 10 SDK**, **Node 22+** e **Docker Compose** (veja o `README.md` daquele repositório). A parte da AWS (notificações por Lambda) é **opcional** e tem o [passo a passo próprio](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md): conta AWS, AWS CLI e SAM CLI.
+Necessário só para rodar um único serviço isolado: **.NET 10 SDK**, **Node 22+** e **Docker Compose** (veja o `README.md` daquele repositório). A parte da AWS (notificações por Lambda) é **opcional** e tem o [passo a passo próprio](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md): conta AWS, AWS CLI e SAM CLI.
 
 ## 1. Clonar os repositórios
 
-O projeto tem dez repositórios de código independentes no GitHub, sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap) — veja [`../README.pt-BR.md`](../README.pt-BR.md) para a visão completa e o que cada um possui. Para rodar o sistema em si são necessários nove: os seis serviços de backend, o `sqs-bridge`, o `frontend` e o `orchestration`. O `notifications-function` (a Lambda) só importa se você for implantar a parte AWS; o `documentation` (este repositório) e o `base-project` (o monólito de referência, à parte) não fazem parte do sistema em execução.
+O projeto tem dez repositórios de código independentes no GitHub, sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap) — veja [`../README.md`](../README.md) para a visão completa e o que cada um possui. Para rodar o sistema em si são necessários nove: os seis serviços de backend, o `sqs-bridge`, o `frontend` e o `orchestration`. O `notifications-function` (a Lambda) só importa se você for implantar a parte AWS; o `documentation` (este repositório) e o `base-project` (o monólito de referência, à parte) não fazem parte do sistema em execução.
 
 O chart Helm do `orchestration` espera que os outros oito estejam como **diretórios irmãos** no disco — as dependências do seu `Chart.yaml` são caminhos relativos literais (`file://../users-api/k8s`, e assim por diante), não uma busca em um registro. Clone todos em um diretório pai vazio, com os nomes de pasta que o `git clone` já usa:
 
@@ -41,10 +41,10 @@ O chart não depende de um cluster específico. Escolha **um** caminho:
 |---|---|---|
 | **k3s** | um Kubernetes de verdade, como serviço do host | **verificado**: sistema inteiro, smoke completo (42 checagens), NetworkPolicies aplicadas |
 | **Docker Compose** | sem Kubernetes, o mais simples | **verificado** com as 21 checagens do sistema base (as 21 das avaliações exigem as imagens publicadas com elas); não cobre probes, `securityContext`, NetworkPolicies nem o `platform-api` |
-| **kind** | o caminho original da Fase 2 | **instável**: funcionou numa janela e falha de forma intermitente, sem causa identificada ([relatório](../technical-assessment/KIND_STARTUP_FAILURE.pt-BR.md)) |
+| **kind** | o caminho original da Fase 2 | **instável**: funcionou numa janela e falha de forma intermitente, sem causa identificada ([relatório](../technical-assessment/KIND_STARTUP_FAILURE.md)) |
 | **minikube** | outro cluster local | **não testado** aqui; a receita está no README do `orchestration` |
 
-As receitas completas de cada um estão em [`orchestration/README.pt-BR.md`](https://github.com/tc2-fiap/orchestration) ("Rodando em um cluster que não seja o kind" e "Rodando sem Kubernetes"). Abaixo, o essencial, e o que mudou em relação à Fase 2.
+As receitas completas de cada um estão em [`orchestration/README.md`](https://github.com/tc2-fiap/orchestration) ("Rodando em um cluster que não seja o kind" e "Rodando sem Kubernetes"). Abaixo, o essencial, e o que mudou em relação à Fase 2.
 
 ### k3s
 
@@ -74,7 +74,7 @@ make down      # para, mantém os dados   |   make clean  # para e apaga os dado
 kind create cluster --config orchestration/kind/cluster-config.yaml
 ```
 
-Cria um cluster de um nó chamado `fiap-games`, com as portas 80/443 do host mapeadas e o label `ingress-ready` (para o Kong se ligar a elas) e **sem o CNI padrão** (o `kindnet` ignora `NetworkPolicy`), então o nó fica `NotReady` até você instalar o Calico — veja a entrada 16 de [`discovers/DISCOVERIES.pt-BR.md`](../discovers/DISCOVERIES.pt-BR.md):
+Cria um cluster de um nó chamado `fiap-games`, com as portas 80/443 do host mapeadas e o label `ingress-ready` (para o Kong se ligar a elas) e **sem o CNI padrão** (o `kindnet` ignora `NetworkPolicy`), então o nó fica `NotReady` até você instalar o Calico — veja a entrada 16 de [`discovers/DISCOVERIES.md`](../discovers/DISCOVERIES.md):
 
 ```bash
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.32.2/manifests/v1_crd_projectcalico_org.yaml
@@ -99,6 +99,18 @@ Isso significa que o cluster precisa de acesso de saída à internet para `ghcr.
 Um `helm install` do zero dispara essas buscas (uma por serviço) de uma vez, sem autenticação (os pacotes são públicos, não há credencial envolvida) — o endpoint de token para pull anônimo do GHCR já foi observado respondendo a uma rajada dessas com um `denied` transitório em uma ou duas imagens, indistinguível à primeira vista de um erro de permissão de verdade. Isso se resolve sozinho: o kubelet tenta de novo o pull com backoff, então um pod que aparece rapidamente como `ImagePullBackOff` logo depois da instalação e se recupera em um minuto ou dois não é um problema real — só trate como um se continuar falhando vários minutos depois (veja a tabela de Solução de problemas abaixo para esse caso).
 
 Todo `GET /version` (backends) e a linha do frontend em `AdminSystemHealthPage` mostram o commit exato de onde aquela imagem puxada foi construída — cada Dockerfile calcula isso sozinho (`git rev-parse HEAD` no momento do build, gravado em `/build-info.json`) em vez de receber isso de fora, então o que aparece ali é sempre o que o GHCR publicou mais recentemente para a `main` daquele serviço.
+
+### Segredos (obrigatório antes do primeiro `helm install`)
+
+O repositório não traz nenhuma senha nem chave (`notes.md` 111). Gere-as uma vez:
+
+```bash
+cd orchestration
+scripts/gen-secrets.sh            # escreve secrets.local.yaml (modo 600, fora do git)
+# opcional: scripts/gen-secrets.sh --tls   (também um certificado autoassinado para o Kong; use com kong.tls.enabled=true)
+```
+
+e instale com ele: `helm install fiap-games . -f secrets.local.yaml` (some às opções de cada cluster abaixo). Sem esse arquivo o `helm install` falha listando o que falta. No Compose, `make up` gera o `compose/.env` na primeira vez. As senhas (Admin e Player semeados, banco, Grafana) ficam nesses arquivos; `smoke.sh` e `security-test.sh` os leem sozinhos. Guarde o arquivo: é a única cópia, e `--force` troca todas as senhas, o que exige apagar os volumes do banco.
 
 ## 4. Instalar o sistema
 
@@ -125,7 +137,7 @@ Isso sobe **14 pods** com o processador de notificações padrão (`local`): Pos
 kubectl get pods -n fiap-games
 ```
 
-Espere 14 pods (15 com o caminho da Lambda, `global.notifications.processor=lambda` ou `both` — ver `orchestration/README.pt-BR.md`), todos `Running`, todos com `RESTARTS` em `0`. Um reinício aqui quase sempre significa que um serviço iniciou antes do Postgres ou do RabbitMQ estarem prontos — todo serviço com banco carrega um init container `wait-for-postgres` justamente para evitar isso, então um reinício é um sinal real que vale investigar, não algo transitório para simplesmente tentar de novo. O `platform-api` não tem banco de dados, então não tem esse init container nem esse modo de falha.
+Espere 14 pods (15 com o caminho da Lambda, `global.notifications.processor=lambda` ou `both` — ver `orchestration/README.md`), todos `Running`, todos com `RESTARTS` em `0`. Um reinício aqui quase sempre significa que um serviço iniciou antes do Postgres ou do RabbitMQ estarem prontos — todo serviço com banco carrega um init container `wait-for-postgres` justamente para evitar isso, então um reinício é um sinal real que vale investigar, não algo transitório para simplesmente tentar de novo. O `platform-api` não tem banco de dados, então não tem esse init container nem esse modo de falha.
 
 ```bash
 kubectl wait --namespace fiap-games --for=condition=ready pod --all --timeout=180s
@@ -166,7 +178,7 @@ helm upgrade fiap-games . --kubeconfig <seu kubeconfig> --reset-then-reuse-value
   --set global.notifications.processor=local          # o padrão
 ```
 
-Para `lambda` ou `both` é preciso antes implantar a Lambda e passar os valores dela (fila, tabela e as duas chaves de acesso): o passo a passo, em ordem, com o que deu errado no caminho (a região da conta, entre outros), está em [`AWS_DEPLOY_WALKTHROUGH`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md). Para conferir o modo escolhido:
+Para `lambda` ou `both` é preciso antes implantar a Lambda e passar os valores dela (fila, tabela e as duas chaves de acesso): o passo a passo, em ordem, com o que deu errado no caminho (a região da conta, entre outros), está em [`AWS_DEPLOY_WALKTHROUGH`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md). Para conferir o modo escolhido:
 
 ```bash
 EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh <url do gateway>   # 44 checagens (46 em both)
@@ -174,7 +186,7 @@ EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh <url do gateway>   # 44 
 
 > **Cluster criado antes do fluxo local voltar:** o script de init do Postgres só roda na primeira subida do banco, então o role `notifications` não existe. Recrie o volume do Postgres ou crie o role à mão (os mesmos comandos de `orchestration/templates/postgres/configmap-init.yaml`).
 
-(A senha do role é `orders-dev-password`, conforme `values.yaml`; o `psql` dentro do pod usa o socket local, então não pede senha.)
+(A senha do role está em `orchestration/secrets.local.yaml` (`postgres.roles.<serviço>.password`); o `psql` dentro do pod usa o socket local, então não pede senha.)
 
 ## 6. Passo a passo de demonstração
 
@@ -190,7 +202,7 @@ BASE=http://localhost        # no k3s: BASE=http://localhost:30080
 open http://localhost   # (no k3s, http://localhost:30080) ou apenas navegue até lá
 ```
 
-1. Cadastre-se ou faça login com uma das contas semeadas (credenciais de desenvolvimento, versionadas em `orchestration/values.yaml`: Admin `admin@fiapgames.local` / `Admin-Dev-2026!`, Player `player@fiapgames.local` / `Player-Dev-2026!`) — Admin, pra ver as telas de admin direto, ou Player, pra pular o cadastro. Um botão de login com Google aparece automaticamente só se `Google:ClientId` estiver configurado (`notes.md` 28).
+1. Cadastre-se ou faça login com uma das contas semeadas (contas semeadas `admin@fiapgames.local` e `player@fiapgames.local`; as senhas são geradas na instalação, veja a seção "Segredos") — Admin, pra ver as telas de admin direto, ou Player, pra pular o cadastro. Um botão de login com Google aparece automaticamente só se `Google:ClientId` estiver configurado (`notes.md` 28).
 2. Adicione um ou mais jogos ao carrinho a partir do catálogo e revise em `/cart`, ou use `Comprar agora` direto em um único jogo.
 3. Confirme em `/checkout` — dos dois jeitos você chega na mesma página, antes de qualquer pedido ser de fato criado: uma revisão item a item (capa, título, gênero/plataforma de cada jogo) e o total em BRL e em USD.
 4. Acompanhe a página do pedido: os mesmos itens, uma caixa de status do pedido e do pagamento, o total, e — se um gateway PIX real estiver configurado — um QR code para escanear. A transição `Pending` → `Paid`/`Failed` aparece no instante em que acontece, entregue por uma conexão Server-Sent Events em vez de consultada por polling (`notes.md` 53).
@@ -209,19 +221,21 @@ O restante desta seção repete o mesmo fluxo direto pela API (`curl`), chamada 
 
 | Conta | Email | Senha | Role |
 |---|---|---|---|
-| Admin | `admin@fiapgames.local` | `Admin-Dev-2026!` | `Admin` |
-| Player | `player@fiapgames.local` | `Player-Dev-2026!` | `Player` |
+| Admin | `admin@fiapgames.local` | `$ADMIN_PASSWORD` (gerada) | `Admin` |
+| Player | `player@fiapgames.local` | `$PLAYER_PASSWORD` (gerada) | `Player` |
 
-(Configuradas nas chaves `admin`/`player` de `orchestration/values.yaml` — troque-as antes de qualquer implantação real.)
+(As senhas são geradas por `scripts/gen-secrets.sh` e ficam em `orchestration/secrets.local.yaml`, chaves `admin`/`player`; defina `ADMIN_PASSWORD` e `PLAYER_PASSWORD` no shell com esses valores para os comandos abaixo.)
 
 Qualquer senha usada em `POST /api/users/register` precisa ter pelo menos 12 caracteres e conter uma letra maiúscula, uma minúscula, um dígito e um caractere especial; uma pequena lista de senhas fracas comuns (`password123`, `qwerty123` etc.) é recusada mesmo que satisfaça essas regras (`notes.md` 83). O login não tem essa checagem — ele aceita o hash que já está gravado, incluindo qualquer conta pré-existente criada sob a regra antiga, mais curta.
+
+No navegador o login grava um cookie `HttpOnly` e a resposta não traz o token; o cabeçalho `X-Return-Token: true` nos comandos abaixo pede o token no corpo, só para o terminal (`notes.md` 111).
 
 O caminho mais rápido é pular o cadastro e logar direto com a conta Player já semeada:
 
 ```bash
-TOKEN=$(curl -s -X POST $BASE/api/users/login -H "Content-Type: application/json" -d '{
+TOKEN=$(curl -s -X POST $BASE/api/users/login -H "Content-Type: application/json" -H 'X-Return-Token: true' -d '{
   "email": "player@fiapgames.local",
-  "password": "Player-Dev-2026!"
+  "password": "'$PLAYER_PASSWORD'"
 }' | jq -r '.accessToken')
 ```
 
@@ -234,7 +248,7 @@ curl -s -X POST $BASE/api/users/register -H "Content-Type: application/json" -d 
   "password": "CorrectHorse2026!Battery"
 }' | jq
 
-TOKEN=$(curl -s -X POST $BASE/api/users/login -H "Content-Type: application/json" -d '{
+TOKEN=$(curl -s -X POST $BASE/api/users/login -H "Content-Type: application/json" -H 'X-Return-Token: true' -d '{
   "email": "ada@example.com",
   "password": "CorrectHorse2026!Battery"
 }' | jq -r '.accessToken')
@@ -292,9 +306,9 @@ Diferente da rota admin-only `/api/payments/{orderId}` abaixo, esta rota é para
 A conta Admin semeada (a mesma da tabela na seção "Cadastrar e fazer login" acima) pode ver os pedidos de todos os usuários e o ciclo de vida completo de qualquer um deles:
 
 ```bash
-ADMIN_TOKEN=$(curl -s -X POST $BASE/api/users/login -H "Content-Type: application/json" -d '{
+ADMIN_TOKEN=$(curl -s -X POST $BASE/api/users/login -H "Content-Type: application/json" -H 'X-Return-Token: true' -d '{
   "email": "admin@fiapgames.local",
-  "password": "Admin-Dev-2026!"
+  "password": "'$ADMIN_PASSWORD'"
 }' | jq -r '.accessToken')
 
 curl -s $BASE/api/orders/admin -H "Authorization: Bearer $ADMIN_TOKEN" | jq
@@ -334,6 +348,15 @@ cd orchestration/compose && make down     # se você usou o Compose (make clean 
 sam delete --stack-name fiap-games-notifications   # só se você implantou a Lambda; apague também as duas chaves de acesso no IAM, para parar o custo
 ```
 
+## Rodando os testes automatizados
+
+```bash
+cd orchestration
+scripts/test-all.sh        # os oito projetos .NET: testes unitários e de integração, com cobertura (85,0%, 437 testes)
+```
+
+Só precisa de Docker: o SDK do .NET roda num contêiner e o Testcontainers sobe um Postgres, um MongoDB, um DynamoDB Local e um ElasticMQ de verdade (sem Docker os testes de integração são pulados com uma mensagem). Não precisa de cluster. Detalhes, números e o que não é coberto em [`TEST_COVERAGE.md`](../test-coverage/TEST_COVERAGE.md).
+
 ## Rodando um serviço isolado
 
 Todo repositório de backend e o frontend também rodam sozinhos via seu próprio `docker-compose.yml`, independente do cluster — útil para um ciclo de desenvolvimento rápido em um único serviço. Veja o próprio `README.md` daquele repositório para o comando exato; cada um sobe apenas aquele serviço mais o Postgres (e o RabbitMQ, se ele publica ou consome eventos) que ele sozinho precisa.
@@ -357,7 +380,7 @@ Todo repositório de backend e o frontend também rodam sozinhos via seu própri
 | A página "Saúde do Sistema" (`/admin/system`) mostra `sha`/`buildTime` como `unknown` para algum serviço | A build mais recente do CI daquele serviço rodou sem o `.git` no contexto de build (não deveria acontecer com os Dockerfiles atuais, que constroem a partir da raiz do repositório) — verifique a execução do `docker-build-and-push` daquele repositório no CI em vez de qualquer coisa local, já que a imagem agora sempre vem do GHCR |
 | O botão do Google nunca aparece | Esperado quando não há `Google:ClientId` configurado — `GET /api/users/config` reporta `googleSignInEnabled: false` e o frontend o esconde deliberadamente, em vez de mostrar um botão fadado a falhar |
 | Nenhum e-mail chega apesar de `EmailProvider=resend` | Quem envia é o `global.notifications.processor`: `local` (o padrão) significa o próprio `notifications-api` (veja os logs dele), `lambda` a Lambda `notifications-function` (só então; `both` para as duas); o selo *Processado por* da tela do admin diz qual tratou cada uma. Para a Lambda, verifique os CloudWatch Logs dela e a fila de mensagens mortas; uma `ResendApiKey` ausente/inválida faz o envio falhar e isso fica registrado como `Failed` na própria linha da notificação (visível via o endpoint admin de notificações), não é silenciosamente engolido. Veja o README da `notifications-function` |
-| `kind create cluster` para em "Preparing nodes", ou o `kubelet` do nó é morto em loop (`status=9/KILL`) | Visto em uma máquina e sem explicação: veja o [relatório de incidente](../technical-assessment/KIND_STARTUP_FAILURE.pt-BR.md) para o que foi descartado e o que capturar. Qualquer outro Kubernetes também serve (k3s, minikube): veja o README do `orchestration`, "Rodando em um cluster que não seja o kind" |
-| Lambda, SQS, DynamoDB ou CloudFormation respondem `explicit deny in a service control policy` | A conta AWS é atribuída a uma região e o comando rodou em outra. Use a região atribuída (aqui `us-east-2`); veja o [passo a passo da AWS](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md) |
+| `kind create cluster` para em "Preparing nodes", ou o `kubelet` do nó é morto em loop (`status=9/KILL`) | Visto em uma máquina e sem explicação: veja o [relatório de incidente](../technical-assessment/KIND_STARTUP_FAILURE.md) para o que foi descartado e o que capturar. Qualquer outro Kubernetes também serve (k3s, minikube): veja o README do `orchestration`, "Rodando em um cluster que não seja o kind" |
+| Lambda, SQS, DynamoDB ou CloudFormation respondem `explicit deny in a service control policy` | A conta AWS é atribuída a uma região e o comando rodou em outra. Use a região atribuída (aqui `us-east-2`); veja o [passo a passo da AWS](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) |
 | Preços do catálogo aparecem em BRL mesmo com a alternância em inglês | `GET /api/quotations/usd-brl` retornou `409` — tanto o Frankfurter quanto o ExchangeRate-API estão inacessíveis (geralmente um cluster sem acesso de saída à internet); o frontend degrada para o BRL nativo por design, em vez de mostrar um preço quebrado — veja os logs do `catalog-api` para saber qual provedor falhou e por quê |
 | `POST /api/orders` retorna `409` para um jogo que você não acha que possui | Você (ou uma execução anterior deste passo a passo) já tem um item de pedido `Pending` ou `Paid` para aquele jogo — `GET /api/library` e `GET /api/orders/admin` (como admin) mostram todos os pedidos entre as tentativas; só um pedido `Failed` permite uma nova tentativa (`notes.md` 42, 51, 52) |

@@ -1,4 +1,4 @@
-> **Fase 3 (atual).** Esta visão geral cobre o sistema como ele está hoje. A da **Fase 2**, como era, está congelada em [`../phase-2/context/OVERVIEW.pt-BR.md`](../phase-2/context/OVERVIEW.pt-BR.md); o que mudou entre as duas está em [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md).
+> **Fase 3 (atual).** Esta visão geral cobre o sistema como ele está hoje. A da **Fase 2**, como era, está congelada em [`../phase-2/context/OVERVIEW.md`](../phase-2/context/OVERVIEW.md); o que mudou entre as duas está em [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md).
 
 # FIAP Games — Visão Geral
 
@@ -12,14 +12,14 @@ O foco aqui é o mesmo do [`base-project/docs/DOCUMENTATION.md`](https://github.
 
 | Arquivo | Conteúdo |
 |---|---|
-| [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md) | Como foi construído — arquitetura da solução, modelo de domínio, fluxos de eventos, RBAC, implantação, e a evolução da Fase 2 para a Fase 3 |
+| [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) | Como foi construído — arquitetura da solução, modelo de domínio, fluxos de eventos, RBAC, implantação, e a evolução da Fase 2 para a Fase 3 |
 | [`phase-2/`](../phase-2/README.md) | A documentação da **Fase 2** congelada (arquitetura, visão geral, primeiros passos, especificação e os diagramas originais) |
 | [`diagrams/`](../diagrams/evolution-phase-2-to-3.md) | Os diagramas da Fase 3 e o diagrama de **evolução** Fase 2 → Fase 3 |
-| [`GETTING_STARTED.pt-BR.md`](../getting-started/GETTING_STARTED.pt-BR.md) | Pré-requisitos, subida do cluster, verificação, um passo a passo de demonstração |
+| [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md) | Pré-requisitos, subida do cluster, verificação, um passo a passo de demonstração |
 | [`instructions.md`](../spec/instructions.md) | A especificação — arquitetura, responsabilidades de cada serviço, contratos de eventos, critérios de aceitação (em inglês) |
 | [`notes.md`](../spec/notes.md) | Registro de decisões — uma entrada por decisão fechada, cada uma com a alternativa rejeitada e o que a reabriria (em inglês) |
 | [`bdd.md`](../spec/bdd.md) | Cenários de aceitação em Gherkin — a camada de aceitação do projeto (em inglês) |
-| [`TEST_COVERAGE.pt-BR.md`](../test-coverage/TEST_COVERAGE.pt-BR.md) | Cobertura de linhas medida, por serviço |
+| [`TEST_COVERAGE.md`](../test-coverage/TEST_COVERAGE.md) | Cobertura de linhas medida, por serviço |
 | [`frontend/design/`](https://github.com/tc2-fiap/frontend/tree/main/design) | Identidade visual — tokens de cor, marca, logomarca, favicon (aplicados literalmente no frontend) |
 | [`base-project/docs/DOCUMENTATION.md`](https://github.com/KainanGuerra/fiap-games/blob/main/docs/DOCUMENTATION.md) | Como o monólito de referência que este sistema substitui foi construído |
 

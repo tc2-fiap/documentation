@@ -2,7 +2,7 @@
 
 > Esta funcionalidade é **da Fase 3**: na Fase 2 o catálogo não tinha avaliações (`../phase-2/diagrams/` não tem equivalente). A diferença para a Fase 2 está em [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md). Decisão em `spec/notes.md` 108.
 
-Como uma avaliação é salva e como a nota do jogo é atualizada depois. **Salvar é síncrono**; o recálculo da média é um **evento assíncrono** que o próprio `catalog-api` consome. Duas consultas a outros serviços acontecem com o token do próprio usuário e **falham abertas**: se não responderem, a avaliação é salva sem etiqueta e o autor aparece como "Jogador". Referenciado em `../architecture/ARCHITECTURE.pt-BR.md` §5.5.
+Como uma avaliação é salva e como a nota do jogo é atualizada depois. **Salvar é síncrono**; o recálculo da média é um **evento assíncrono** que o próprio `catalog-api` consome. Duas consultas a outros serviços acontecem com o token do próprio usuário e **falham abertas**: se não responderem, a avaliação é salva sem etiqueta e o autor aparece como "Jogador". Referenciado em `../architecture/ARCHITECTURE.md` §5.5.
 
 ```mermaid
 sequenceDiagram

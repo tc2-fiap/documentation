@@ -17,7 +17,7 @@ Two companion documents:
 | [`bdd.md`](../../spec/bdd.md) | Acceptance-level behavior in Gherkin — the same role [`base-project/docs/behavior/behavior.md`](https://github.com/KainanGuerra/fiap-games/blob/main/docs/behavior/behavior.md) plays for the monolith. |
 | [`notes.md`](../../spec/notes.md) | Decision record: *why* the design is this and not the alternative, including the rejected options and what would reopen each choice. |
 
-This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md); to run it, see [`GETTING_STARTED.pt-BR.md`](../getting-started/GETTING_STARTED.pt-BR.md).
+This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md); to run it, see [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md).
 
 ## 2. What carries over from `base-project`
 

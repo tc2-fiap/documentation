@@ -1,5 +1,3 @@
-[English](AWS_DEPLOY_WALKTHROUGH.en-US.md) · **Português**
-
 # Passo a passo — implantando as notificações serverless na AWS, depois que a conta funcionou
 
 **Status: feito e verificado em 01/12/2026.** A stack do `notifications-function` (AWS Lambda, SQS, DynamoDB e dois usuários IAM) foi implantada numa conta AWS pessoal nova em **us-east-2 (Ohio)**, ligada ao cluster k3s, e o `EXPECT_NOTIFICATIONS=1 scripts/smoke.sh` passou **23/23**, incluindo uma compra e um cadastro que percorreram `sqs-bridge` → SQS → Lambda → DynamoDB e foram lidos de volta pelo `notifications-api`. Esta página registra o que foi feito, em ordem, e o que deu errado no caminho. O registro da decisão é o `notes.md` 104.
@@ -12,7 +10,7 @@ O primeiro `sam deploy` falhou com `explicit deny in a service control policy`, 
 
 - Uma conta AWS e um usuário IAM para implantar (aqui `fiap-deployer`, não a conta raiz), com um [alerta de orçamento](https://console.aws.amazon.com/billing/home#/budgets) criado antes.
 - A [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), a [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) e o Docker (não precisa de .NET local).
-- Um cluster rodando com o sistema de pé (13 pods). Em máquina com Cloudflare WARP, **desconecte-o antes** (`warp-cli disconnect`) — veja `KIND_STARTUP_FAILURE.pt-BR.md` §6.
+- Um cluster rodando com o sistema de pé (14 pods). Em máquina com Cloudflare WARP, **desconecte-o antes** (`warp-cli disconnect`) — veja `KIND_STARTUP_FAILURE.md` §6.
 - O nome do seu perfil da AWS CLI: `aws configure list-profiles`; confira com `aws sts get-caller-identity`.
 
 ## 3. Passo a passo
@@ -33,7 +31,7 @@ Parte 2 — duas chaves de acesso (são segredos: nunca cole no chat, nunca comm
 
 Parte 3 — ligar o cluster:
 
-9. `cd ../orchestration`, depois:
+9. `cd ../orchestration` (o chart exige os segredos gerados: se for uma instalação nova, rode antes `scripts/gen-secrets.sh` e some `-f secrets.local.yaml`; num `helm upgrade` de uma release que já os tem, o `--reset-then-reuse-values` os mantém), depois:
    ```bash
    helm upgrade fiap-games . --kubeconfig <kubeconfig> --reset-then-reuse-values \
      --set global.notifications.processor=lambda --set global.aws.region=us-east-2 \

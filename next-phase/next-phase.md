@@ -1,6 +1,6 @@
 # Next phase
 
-Pending work — planned, not built. Everything else in this repo documents the system as it actually runs today (`kind`, `http://localhost`, dev-only secrets, a single `Admin` role); this file is the opposite: what's decided-but-not-started for whatever comes after it. English only, same as `../features/` and `../spec/` — this is engineering/planning material, not reader-facing narrative, so it doesn't get a `.pt-BR` pair.
+Pending work — planned, not built. Everything else in this repo documents the system as it actually runs today (`kind`/k3s, `http://localhost`, generated local secrets, a single `Admin` role); this file is the opposite: what's decided-but-not-started for whatever comes after it. English only, same as `../features/` and `../spec/` — this is engineering/planning material, not reader-facing narrative, so it doesn't get a `.pt-BR` pair.
 
 When a piece of this actually ships, it moves the same way `../features/` already works: this file gets a `**Status:**` banner updated in place for that section, and a new dated entry goes into [`../spec/notes.md`](../spec/notes.md) with what was actually decided at build time (which may differ from what's sketched here) — this file is a starting point for that work, not a spec frozen in advance of it.
 
@@ -61,7 +61,7 @@ Everything built so far runs exclusively on a local `kind` cluster (`instruction
 - **Postgres**: single instance, `postgres:16-alpine`, one 2Gi PVC, no backup strategy.
 - **RabbitMQ**: single instance, **no PVC at all** — queued/unrouted messages don't survive a pod restart today. A real gap, not just a local-dev shortcut, since it'd lose real events in production.
 - **Gateway**: no TLS, no cert-manager, no real hostname anywhere. The entry point is Kong (`notes.md` 99), a Deployment the umbrella chart already manages, and since `notes.md` 103 how it is exposed is a value (`kong.expose.mode`: `hostPort` for kind, `loadBalancer`, `nodePort` or `clusterIP` elsewhere) instead of assuming `kind`. What is still missing is TLS and a hostname in front of it.
-- **Secrets**: every sensitive value defaults to something like `dev-only-secret-change-me-please-32chars-min` or an empty string, with a `values.yaml` comment that real values are meant to be injected at install time — but no actual external-secrets/sealed-secrets pattern exists yet, just placeholders.
+- **Secrets**: no value has a default any more (`notes.md` 111): `scripts/gen-secrets.sh` generates random passwords and an RSA key pair into a git-ignored file you pass with `-f`, and the chart refuses to install without them. What is still missing is an external-secrets or sealed-secrets pattern, and rotating the JWT key without ending every session.
 
 ### Recommended cheapest path
 
@@ -70,8 +70,8 @@ A single small VPS running a lightweight single-node Kubernetes distro — **k3s
 ### What has to be added before that's viable for real traffic
 
 - **Tune the resource requests/limits** — they exist but were sized for a local node, not measured under load.
-- **TLS** — a real domain, `cert-manager`, and Let's Encrypt, terminating at (or in front of) Kong. `kong.expose.mode=loadBalancer` is the production-shaped mode; an optional Ingress/Gateway in front of the Kong Service is the way to add a hostname and certificates without touching the Kong config.
-- **Real Secret values** — every currently-placeholder value (JWT signing key, every Postgres role password, gateway API keys, the Resend API key, now a SAM parameter of the Lambda) needs a real value injected at install time, never checked into the chart's defaults.
+- **TLS** — the gateway has an optional HTTPS listener and HSTS already (`kong.tls.enabled`, a self-signed certificate from `gen-secrets.sh --tls`); what is missing is a real domain, `cert-manager`, and Let's Encrypt, terminating at (or in front of) Kong. `kong.expose.mode=loadBalancer` is the production-shaped mode; an optional Ingress/Gateway in front of the Kong Service is the way to add a hostname and certificates without touching the Kong config.
+- **Secret storage and rotation** — the values are generated locally now (`notes.md` 111); what a real deployment still needs is somewhere to keep them besides one local file (external-secrets or sealed-secrets), the gateway API keys and the Resend key (a SAM parameter of the Lambda) filled in, and a JWT key rotation with an overlap window.
 - **RabbitMQ persistence** — add a PVC before production; this is the one outright correctness gap in the current setup, not just a hardening step.
 - **Postgres backups** — at minimum, a scheduled `pg_dump` job. A managed Postgres instance is a reasonable paid upgrade path if budget allows, since it's the one component holding the only source of truth in the system — but that's an optional step up, not a requirement to go live.
 

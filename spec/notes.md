@@ -237,6 +237,8 @@ The coupling this accepts is real: CatalogAPI down means no new orders. That's t
 
 ## 19. Shared symmetric JWT secret
 
+> **Superseded by entry 111** (RS256: only `users-api` holds a key that can sign). Kept for the reasoning that led here.
+
 **Decision.** One HMAC signing key in a Kubernetes Secret, mounted by all five services. UsersAPI signs; everyone validates.
 
 **Alternative rejected.** Asymmetric keys with a JWKS endpoint on UsersAPI, where only the issuer holds a signing key and the others fetch public keys to validate.
@@ -1225,6 +1227,8 @@ That split the real need into two genuinely different, separately-scoped capabil
 
 ## 93. Full security audit: three parallel passes over RBAC/K8s/infra, backend/API, and frontend/CI — Calico + real `NetworkPolicy`, resource limits, capability dropping, CSP headers
 
+> **Partly superseded by entry 111**: the versioned development passwords this entry accepted no longer exist (generated secrets). The rest of the entry (NetworkPolicy, limits, capabilities, CSP) stands.
+
 **Context.** Requested directly: a full security inspection, framed around what a professor grading this project could point to as a deduction. Three parallel research passes (`platform-api`'s RBAC and every K8s manifest; JWT/authorization/IDOR/rate-limiting/CORS across all six backends; frontend token storage/XSS/CSP and all seven CI workflows) re-verified entry 84's prior audit still holds (SQLi, XSS, error-handling, CORS, most IDOR paths, `securityContext` basics, CI permission scoping, npm supply chain — all still clean) and surfaced what's left.
 
 **The headline finding, reviewed with the user and explicitly kept as-is, not fixed:** `orchestration/values.yaml` commits the JWT HMAC signing secret, every Postgres/RabbitMQ password, and the seeded Admin/Player passwords in cleartext to a public repo — and the JWT secret is independently duplicated inside every backend's `appsettings.Development.json`, which a `.dockerignore` gap lets ship inside the now-public GHCR image too (a second, independent leak channel, made newly exploitable by entry 90 making those packages public). In a production system this is a full authentication-bypass vector — anyone with the secret can forge an Admin JWT. The user's call: this is a college project, a working zero-config `helm install` with known, documented credentials is worth more here than secret rotation for a non-production, localhost-only demo nobody else can reach. Recorded here as a deliberate, reviewed tradeoff — matching this project's own "looks wrong but is deliberate" convention (`CLAUDE.md`) — not silently left unmentioned.
@@ -1520,7 +1524,7 @@ That split the real need into two genuinely different, separately-scoped capabil
 
 ## 110. Security review: known vulnerabilities fixed, the cluster and the images hardened, dynamic security tests added; design changes deferred (Phase 3)
 
-**Context.** `npm audit` on the frontend and the GitHub push message reported known vulnerabilities, and the .NET builds had been printing `NU1903` for `System.Security.Cryptography.*`. The user asked for a complete security check and the treatment of every known vulnerability, **including design changes**, with dynamic tests allowed against the local k3s only. The full evidence and the accepted-risk table are in [`../security/SECURITY_REPORT.pt-BR.md`](../security/SECURITY_REPORT.pt-BR.md).
+**Context.** `npm audit` on the frontend and the GitHub push message reported known vulnerabilities, and the .NET builds had been printing `NU1903` for `System.Security.Cryptography.*`. The user asked for a complete security check and the treatment of every known vulnerability, **including design changes**, with dynamic tests allowed against the local k3s only. The full evidence and the accepted-risk table are in [`../security/SECURITY_REPORT.md`](../security/SECURITY_REPORT.md).
 
 **Decision (done).**
 - **Dependencies.** `Microsoft.EntityFrameworkCore.Design` is a design-time tool; it now carries `PrivateAssets=all`, which keeps its dependency tree out of the tests and of the published app, and `System.Security.Cryptography.Pkcs` and `.Xml` are raised to 10.0.15 (fixed in 10.0.13) so the whole graph resolves to a patched version. The frontend lockfile was updated by `npm audit fix` (react-router 7.18.7, vite 8.4.1).
@@ -1537,4 +1541,57 @@ That split the real need into two genuinely different, separately-scoped capabil
 **Not verified.** The CI workflows with these changes have not run on GitHub; the published images are replaced only when CI runs; `kind` and the Compose path with the hardening; and an unexplained, unreproduced abort of `users-api` (`abort()` on a .NET thread-pool thread, seen three times, none since the images were rebuilt).
 
 **Revisit if:** the Phase 3 items are done (then the report's section 6 closes and entries 19 and 93 can be marked superseded); the `users-api` abort turns out to be remotely triggerable; or the system leaves the demonstration setting (then the accepted risks in the report need a new decision, starting with `:latest` tags, the DynamoDB protections and the AWS deploy user's permissions).
+
+## 111. Security Phase 3: generated secrets, asymmetric JWT, session in an HttpOnly cookie, optional TLS at the gateway
+
+**Context.** Entry 110 deferred four design changes because each one goes against a recorded decision: committed development passwords (entry 93 accepted them for a demonstration), one symmetric JWT secret shared by six services and Kong (entry 19), a token kept in `localStorage`, and plain HTTP. The user chose to do all four.
+
+**Decision.**
+- **No secret in the repository.** `values.yaml` has every password and key empty, and `templates/validate.yaml` fails `helm install` with the full list of what is missing. `scripts/gen-secrets.sh` generates them once with `openssl` (28-character random passwords, an RSA 3072 key pair) into `secrets.local.yaml` (Helm: `-f secrets.local.yaml`) or `compose/.env` (`--compose`; `make up` does it the first time); both are git-ignored and mode 600, and the script refuses to overwrite without `--force` because that would change every password. The old development passwords stay in git history and are **declared burned**: `security-test.sh` checks that the old Grafana password no longer works. `appsettings.Development.json`, the per-service `.env.example` and `docker-compose.yml` lost their literals too. `smoke.sh` and `security-test.sh` find the credentials in those files (`scripts/lib-credentials.sh`) instead of using defaults.
+- **RS256.** `users-api` alone receives the private key (a Secret, `jwt-signing-key`, mounted only in its pod); the other five services and Kong get the public key from the `jwt-config` ConfigMap. The validators accept `RS256` only (`ValidAlgorithms`), which closes the "HS256 keyed with the public key" and `alg=none` attacks, and keys carry a `kid` derived from the public key. A compromised service can no longer mint a token. The shared code is still duplicated per service (entry 21).
+- **Cookie session.** `POST /api/users/login` (and `/login/google`) sets `fiap_session`: `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` when the request came in over HTTPS (here or at the gateway). The login body no longer carries the token; command-line clients opt in with `X-Return-Token: true` (the smoke and security tests do) and keep using `Authorization: Bearer`, which takes precedence. Kong's `jwt` plugin reads the cookie (`cookie_names`), the services read it when there is no Authorization header, and `catalog-api` forwards the caller's own token (header or cookie) to `orders-api` and `users-api`. `GET /api/users/me` now returns the role, and the frontend learns who is signed in from it: it no longer holds, decodes or stores a token (`auth/jwt.ts` was deleted), the route guards wait for the first answer, and the order stream is a plain `fetch` with the cookie.
+- **CSRF.** `SameSite=Strict` is the first line. On top, a write authenticated only by the cookie must carry `X-Requested-With` (which a cross-site form or image cannot add, and a cross-site script cannot add without a CORS preflight this system never allows) and must not be flagged `Sec-Fetch-Site: cross-site`; otherwise `403`. Requests with an Authorization header are not cookie-authenticated and are left alone.
+- **Optional TLS.** `kong.tls.enabled` adds an HTTPS listener (8443, published as 443) with a certificate from your values (`gen-secrets.sh --tls` writes a self-signed one for localhost) and an HSTS header on every response. Off by default.
+
+**Rejected.** Having the chart generate the passwords with `randAlphaNum` and `lookup` (a `helm template` or a GitOps tool does not see the cluster, so the passwords would change on every render); HS256 with a per-install secret (still shared by six services); ES256 (no practical gain here, RSA is understood everywhere); a `__Host-` cookie prefix (it requires `Secure`, which plain-HTTP localhost cannot give); a CSRF token endpoint (the custom header gives the same protection with no state); redirecting HTTP to HTTPS at Kong (off by default, left to whoever turns TLS on).
+
+**Verified, on the k3s demo cluster after recreating the database:** 14 pods with no restarts, `scripts/smoke.sh` 50/50 (8 new checks: `HttpOnly` and `SameSite=Strict` cookie, no token in the login body, cookie alone authenticates, a cookie write without `X-Requested-With` or flagged cross-site gets 403, logout clears the session) and `scripts/security-test.sh` 83 ok, 0 findings (attacker-signed RS256, HS256 keyed with the public key, wrong issuer, audience and expiry all refused). **Not verified:** TLS on a running gateway, the Compose path running, the browser UI.
+
+**Cost.** Nobody can `helm install` without first running the generator, and the demo cluster's database must be recreated when switching (the roles' passwords change). Rotating the JWT key is a manual procedure: generate a new pair, install, and every session ends (a `kid`-based overlap was not built).
+
+**Revisit if:** a second token issuer appears (then publish a JWKS instead of mounting a key); the system gets a real domain (turn TLS on, add the redirect, consider a `__Host-` cookie); or secrets must be rotated without downtime (use an external secret store).
+
+## 112. Documentation: English copies removed and the `.pt-BR` suffix dropped; stale numbers corrected
+
+**Context.** Entry 107 made new documentation Portuguese-only but left the old `.en-US.md` files (some full translations, some one-line pointers) and the `.pt-BR.md` suffix. The user decided neither is worth keeping, and asked for a review of the whole folder against the system as it runs after the security Phase 3.
+
+**Decision.**
+- Every `*.en-US.md`, the per-folder `README.md` stubs that only pointed at a language and the English root index are deleted (they stay in git history, before this commit). Every `X.pt-BR.md` became `X.md` (`git mv`, so history follows), the root `README.md` is the former Portuguese index, and `technical-assessment/README.md` is a short Portuguese index. `instructions.md`, `notes.md` and `bdd.md` stay English.
+- The frozen `phase-2/` files were renamed too and only their **links** were rewritten; their banners still name the original `.pt-BR.md` paths on purpose, because they describe commit `e5e98fe`, where those were the names.
+- Older entries in this file keep their original wording (`.en-US.md`/`.pt-BR.md` pairs): they record what was true when written.
+- **Corrected against the current system:** `TEST_COVERAGE.md` was re-measured (1.845 of 10.442 lines, 17,7%; 303 passing tests; the previous figures dated from 14/09/2026 and said 158 tests), the `NetworkPolicy` count (14, ingress and egress), the `smoke.sh` and `security-test.sh` results, the JWT description (RS256, cookie, generated secrets) in `instructions.md`, `bdd.md` (three new scenarios), `next-phase.md` and the orchestration README, the "only direct pod-to-pod call" claim in `DEPLOY_VERIFICATION.md` (the catalog now also calls `orders-api` and `users-api`), and the pod count in `AWS_DEPLOY_WALKTHROUGH.md`.
+
+**Rejected.** Keeping the English files "for the graders" (nobody maintained them, and half were already pointers); renaming only the current files and leaving `phase-2/` with the old suffix (it would have made the folder inconsistent); rewriting the old entries of this file to the new names (it would falsify the record).
+
+**Not touched.** The `README` of each code repository is still an `.en-US.md`/`.pt-BR.md` pair; `KIND_STARTUP_FAILURE.md` and `DISCOVERIES.md` were not reviewed beyond links and language headers (their content is historical).
+
+**Revisit if:** a reader who does not read Portuguese has to use this documentation (then translate the index and `GETTING_STARTED.md` first).
+
+## 113. Test coverage from 17.7% to 85.0%: integration tests against real infrastructure, and what is excluded from the count
+
+**Context.** The measurement of 2026-12-02 gave 17.7% (1,845 of 10,442 lines, 303 tests, 6 skipped). The user asked for at least 50%, for the skipped DynamoDB tests to run, and for whatever tooling that took. Most of the uncovered code was code that only runs with the host up or against a real database: `Program.cs`, endpoints, authentication, EF repositories and hand-written migrations, the MongoDB repository, the DynamoDB reader. About 3,900 of the 10,442 lines were generated code (the OpenAPI source generator's output, migration Designer files, model snapshots) that no test can or should cover.
+
+**Decision.**
+- **Real infrastructure through Testcontainers**, not mocks: a real Postgres (every migration applied to an empty database), MongoDB, DynamoDB Local and ElasticMQ, with each service's real `Program.cs` hosted by `WebApplicationFactory`. Only RabbitMQ is replaced, by MassTransit's in-memory test harness, and calls to other services and to payment providers by fakes. `[Trait("Category","Integration")]` marks them and, without Docker, they skip with a message instead of passing.
+- **Only generated code is excluded from the count** (`coverlet.runsettings`: `**/obj/**`, `*.Designer.cs`, `*ModelSnapshot.cs`, `GeneratedCodeAttribute`). Hand-written migrations count, because the integration tests now run them. `CompilerGeneratedAttribute` is deliberately **not** excluded: a first run excluded it and the numbers jumped, because it removes every `async` method body (compiled into a state machine) from the report. That inflated figure was caught and discarded before anything was written down.
+- **MassTransit 8.3.4 has no public way to remove its registrations**, so the test factories drop every service descriptor whose type comes from a `MassTransit*` assembly and register the same consumers and outbox on the harness (`AddMassTransitTestHarness`).
+- `scripts/test-all.sh` runs the eight .NET projects (the six services, `notifications-function`, `sqs-bridge`) in the SDK container with the Docker socket mounted and the host network, and fails under 40% per project or 50% in total; each repository's CI collects coverage and fails under 40%. `public partial class Program;` was added to `sqs-bridge` (the only one missing it); no other production code changed.
+
+**Measured (2026-12-02, `scripts/test-all.sh`).** 5,871 of 6,908 lines, **85.0%**, 437 tests, 0 skipped: users 86.8%, catalog 88.8%, orders 77.9%, payments 84.1%, notifications-api 83.7%, platform-api 85.9%, notifications-function 99.6%, sqs-bridge 75.6%. No test exposed a bug in production code.
+
+**Rejected.** EF's in-memory provider or SQLite (they do not reproduce the partial unique index, the outbox tables or Npgsql behaviour, which is what these tests are for); mocking the MongoDB driver; excluding `Program` and `Endpoints` from the count (the point was to exercise them); a RabbitMQ container (slow, and the topology is already covered by `smoke.sh`); mutation testing (not done: line coverage says the code ran, not that the right assertion exists).
+
+**Not verified.** The CI workflows with coverage and the 40% floor have not run on GitHub; the default Testcontainers reaper (Ryuk) was disabled in every run here; the tests were not run on a machine other than this one; and only **one** invariant was checked by deliberately breaking it: with the partial unique index made non-unique in a copy of the orders migration, exactly the test "the database itself refuses a second pending order for the same user and game" failed (12 of 13 passed). The others were not mutated.
+
+**Revisit if:** the integration tests become too slow for CI (split them with the `Integration` trait); the RabbitMQ topology starts to differ from what the harness does (add a broker container for that part); or the frontend gets a test suite.
 

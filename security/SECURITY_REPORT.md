@@ -1,6 +1,6 @@
-# Relatório de segurança — varredura e tratamento (fases 0, 1, 2 e 4)
+# Relatório de segurança — varredura e tratamento (fases 0 a 4)
 
-**Estado:** concluídas as fases de varredura de base (0), vulnerabilidades conhecidas (1), endurecimento sem mudança de comportamento (2) e testes dinâmicos (4). **A fase 3 (mudanças de design) está adiada** e é listada no fim. Decisão e justificativas em [`../spec/notes.md`](../spec/notes.md) 110. Tudo foi medido em 2026-12-02 no cluster k3s de demonstração, com as ferramentas rodando em contêineres Docker.
+**Estado:** todas as fases concluídas: base (0), vulnerabilidades conhecidas (1), endurecimento (2), mudanças de design (3) e testes dinâmicos (4). Decisões e justificativas em [`../spec/notes.md`](../spec/notes.md) 110 e 111.
 
 ## 1. O que foi coberto, e como
 
@@ -58,12 +58,16 @@
 
 ## 5. Abertos
 
-- **Grafana público em `/grafana` com a senha de desenvolvimento conhecida** (achado do teste dinâmico). Será resolvido pela fase 3 (segredos gerados).
+- ~~Grafana público com a senha de desenvolvimento conhecida~~ **resolvido pela fase 3**: não há mais senha de desenvolvimento, e `security-test.sh` confirma que a antiga é recusada.
 - **Reinícios inexplicados do `users-api`** (código 139). O log do kernel mostra `abort()` chamado numa thread do pool do .NET (instrução `hlt` em `abort()` de `libc`), sem mensagem em stderr. Não foi reproduzido em 28 chamadas sequenciais nem durante o teste dinâmico, e 0 reinícios nas últimas execuções. Pode ser uma interação kernel 7.0, glibc e .NET desta máquina; **não foi provado**. Se for provocável por um cliente, é negação de serviço.
 
-## 6. Adiado: fase 3 (mudanças de design)
+## 6. Fase 3: mudanças de design (feitas)
 
-Decididas e **ainda não feitas**: (1) segredos gerados em vez de versionados (as senhas de desenvolvimento antigas ficam declaradas queimadas, pois continuam no histórico do git), (2) JWT assimétrico, de modo que só o `users-api` possa assinar, (3) token em cookie `HttpOnly; SameSite=Strict` em vez de `localStorage`, com proteção contra CSRF, e (4) TLS opcional no gateway. Exigem recriar o banco do cluster de demonstração e substituem as decisões 19 e 93 do `notes.md`.
+Entrada 111 do `notes.md`. (1) **Segredos gerados**: nenhuma senha ou chave no repositório, `helm install` falha sem `secrets.local.yaml`, e as senhas de desenvolvimento antigas, que continuam no histórico do git, estão **declaradas queimadas**. (2) **JWT RS256**: só o `users-api` tem a chave privada; os validadores aceitam apenas RS256. (3) **Cookie `HttpOnly; SameSite=Strict`** no lugar do `localStorage`, com proteção CSRF (`X-Requested-With` e `Sec-Fetch-Site`). (4) **TLS opcional** no Kong com HSTS (`kong.tls.enabled`).
+
+**Medido no k3s local, após recriar o banco (14 pods, 0 reinícios):** `scripts/smoke.sh` **50/50** (inclui 8 checagens de cookie e CSRF) e `scripts/security-test.sh` **83 ok, 0 achados, 1 nota** (o 409 no cadastro de e-mail existente, já aceito). Testes (medidos em 02/12/2026, depois da cobertura da `notes.md` 113): 437 passam e nenhum é ignorado, entre eles os de RS256, confusão de algoritmo e CSRF do cookie, agora também contra o `Program.cs` real de cada serviço.
+
+**Não verificado:** o TLS foi renderizado pelo Helm, mas não foi ligado num cluster; o Docker Compose foi validado (`docker compose config`, `render.sh`) mas não subido; o fluxo visual do navegador (login pelo cookie na interface) foi compilado, não exercitado; a rotação da chave JWT é manual e invalida todas as sessões; o cluster demo agora roda com `processor=local` (as chaves AWS da instalação anterior se perderam com o `helm uninstall`).
 
 ## 7. O que **não** foi coberto
 

@@ -1,10 +1,10 @@
-> **Instantâneo congelado — Fase 2.** Cópia fiel de `getting-started/GETTING_STARTED.pt-BR.md` no commit `e5e98fe` (fim da Fase 2), alterada só por este aviso e pelos links relativos. **Não é atualizada.** O estado atual (Fase 3) está em [`getting-started/GETTING_STARTED.pt-BR.md`](../../getting-started/GETTING_STARTED.pt-BR.md).
+> **Instantâneo congelado — Fase 2.** Cópia fiel de `getting-started/GETTING_STARTED.pt-BR.md` no commit `e5e98fe` (fim da Fase 2), alterada só por este aviso e pelos links relativos. **Não é atualizada.** O estado atual (Fase 3) está em [`getting-started/GETTING_STARTED.md`](../../getting-started/GETTING_STARTED.md).
 
 # Primeiros Passos
 
 Suba todo o sistema distribuído em um cluster Kubernetes local, verifique se está saudável e percorra uma compra completa — incluindo a trilha de auditoria de admin — pela linha de comando.
 
-Para entender a arquitetura, veja [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md). Para entender por que ela tem essa forma, veja [`notes.md`](../../spec/notes.md) (em inglês).
+Para entender a arquitetura, veja [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md). Para entender por que ela tem essa forma, veja [`notes.md`](../../spec/notes.md) (em inglês).
 
 ## Pré-requisitos
 
@@ -20,7 +20,7 @@ Necessário apenas se você também quiser rodar um único serviço de forma ind
 
 ## 1. Clonar os repositórios
 
-Este projeto está dividido em nove repositórios independentes no GitHub, sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap) — veja [`../README.pt-BR.md`](../../README.pt-BR.md) para a visão completa e o que cada um possui. Para rodar o sistema em si, só oito são necessários: os seis serviços de backend, o `frontend` e o `orchestration` (`documentation` — este repositório — e o `base-project`, o monólito de referência à parte, não fazem parte do sistema em execução).
+Este projeto está dividido em nove repositórios independentes no GitHub, sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap) — veja [`../README.md`](../../README.md) para a visão completa e o que cada um possui. Para rodar o sistema em si, só oito são necessários: os seis serviços de backend, o `frontend` e o `orchestration` (`documentation` — este repositório — e o `base-project`, o monólito de referência à parte, não fazem parte do sistema em execução).
 
 O chart Helm do `orchestration` espera que os outros sete estejam como **diretórios irmãos** no disco — as dependências do seu `Chart.yaml` são caminhos relativos literais (`file://../users-api/k8s`, e assim por diante para cada serviço), não uma busca em um registro. Clone os oito em um diretório pai vazio, mantendo os nomes de pasta padrão que o `git clone` já usa:
 
@@ -39,7 +39,7 @@ Todo comando a partir daqui roda a partir desse diretório pai (o que agora cont
 kind create cluster --config orchestration/kind/cluster-config.yaml
 ```
 
-Isso cria um cluster de um nó chamado `fiap-games`, com as portas 80/443 do host mapeadas e o label de nó `ingress-ready` definido, para que um controlador de ingress possa se ligar diretamente a essas portas — sem necessidade de `kubectl port-forward` para nada acessado pelo Ingress. Também desativa o CNI padrão do `kind` (`networking.disableDefaultCNI` no `cluster-config.yaml`) — o cluster fica sem rede de pods nenhuma por enquanto, e o nó aparece como `NotReady`, até o próximo passo instalar um CNI que realmente aplique os recursos `NetworkPolicy` que este sistema já traz (o CNI padrão do `kind` simplesmente os ignora). Se você não sabe bem o que é um CNI ou por que isso importa, veja a entrada 16 de [`discovers/DISCOVERIES.pt-BR.md`](../../discovers/DISCOVERIES.pt-BR.md) — explicado do zero lá, sem repetir aqui.
+Isso cria um cluster de um nó chamado `fiap-games`, com as portas 80/443 do host mapeadas e o label de nó `ingress-ready` definido, para que um controlador de ingress possa se ligar diretamente a essas portas — sem necessidade de `kubectl port-forward` para nada acessado pelo Ingress. Também desativa o CNI padrão do `kind` (`networking.disableDefaultCNI` no `cluster-config.yaml`) — o cluster fica sem rede de pods nenhuma por enquanto, e o nó aparece como `NotReady`, até o próximo passo instalar um CNI que realmente aplique os recursos `NetworkPolicy` que este sistema já traz (o CNI padrão do `kind` simplesmente os ignora). Se você não sabe bem o que é um CNI ou por que isso importa, veja a entrada 16 de [`discovers/DISCOVERIES.md`](../../discovers/DISCOVERIES.md) — explicado do zero lá, sem repetir aqui.
 
 Instale o Calico — o nó continua `NotReady` e nada mais consegue ser agendado até isso terminar:
 

@@ -434,6 +434,22 @@ Feature: Shared JWT authorization across services
     When I call a protected CatalogAPI or OrdersAPI endpoint with "Authorization: Bearer <token>"
     Then the response status is 200 OK, not 401
 
+  Scenario: The browser session is an HttpOnly cookie, not a token the page can read
+    When I log in through the web app
+    Then the response sets a "fiap_session" cookie that is HttpOnly and SameSite=Strict
+    And the response body does not contain the access token
+    And a request carrying only that cookie is authenticated
+
+  Scenario: A cookie-authenticated write needs the CSRF header
+    Given I am signed in with the session cookie only
+    When I send a POST, PUT, PATCH or DELETE without "X-Requested-With", or flagged "Sec-Fetch-Site: cross-site"
+    Then the response status is 403 Forbidden
+
+  Scenario: Only UsersAPI can sign tokens
+    Given a token signed with any key other than UsersAPI's private key, or an HS256 token keyed with the public key
+    When I send it to any protected endpoint
+    Then the response status is 401 Unauthorized
+
   Scenario: A missing token is rejected independently by each service
     When I call any protected endpoint on UsersAPI, CatalogAPI, OrdersAPI, PaymentsAPI, or NotificationsAPI without a bearer token
     Then each responds 401 Unauthorized on its own, without calling UsersAPI synchronously to check
@@ -510,7 +526,7 @@ Feature: Kubernetes deployment rules
   Scenario: Sensitive configuration comes from a Secret
     Given all backend services are deployed
     When I inspect each Deployment's environment configuration
-    Then database connection strings, the JWT signing key, broker credentials, and payment provider keys are sourced from a Secret
+    Then database connection strings, the JWT private signing key (only in UsersAPI), broker credentials, and payment provider keys are sourced from a Secret, and none of them has a default value in the repository
     And none are hardcoded in the Deployment spec or the container image
 
   Scenario: The full local environment comes up from a clean cluster
