@@ -1,44 +1,51 @@
-[English](TEST_COVERAGE.en-US.md) · **Português**
-
 # FIAP Games — Cobertura de Testes
 
-Baseado em [`base-project/docs/DOCUMENTATION.md` §7.1](https://github.com/KainanGuerra/fiap-games/blob/main/docs/DOCUMENTATION.md), adaptado para seis serviços de backend independentes em vez de uma única solução monolítica — não existe aqui uma única execução agregada de `dotnet test --collect`, já que cada serviço é sua própria solução, schema (quando tem um) e projeto de testes.
+Baseado em [`base-project/docs/DOCUMENTATION.md` §7.1](https://github.com/KainanGuerra/fiap-games/blob/main/docs/DOCUMENTATION.md), adaptado para oito projetos .NET independentes (os seis serviços de backend, o `notifications-function` e o `sqs-bridge`) em vez de uma única solução monolítica: não existe uma única execução agregada de `dotnet test --collect`, então cada projeto é medido sozinho e o agregado abaixo soma as linhas dos oito relatórios.
 
 ## Como medir
 
 ```bash
-cd <service>-api/tests/FiapGames.<Service>.Tests
-dotnet test --collect:"XPlat Code Coverage"
+cd repos/orchestration
+scripts/test-all.sh                  # os oito projetos; imprime a tabela e o agregado
+scripts/test-all.sh orders catalog   # só alguns
+MIN_SERVICE=40 MIN_TOTAL=50 scripts/test-all.sh   # pisos (os valores padrão); sai com erro abaixo deles
 ```
 
-(Sem o prefixo `repos/` — esse é o layout deste workspace específico, não o reproduzível. Conforme `notes.md` 50, `documentation` é o único repositório nunca clonado como irmão; os oito repositórios em execução, incluindo `<service>-api`, são clonados lado a lado em um único diretório pai, conforme `../getting-started/GETTING_STARTED.pt-BR.md` §1.)
+Só precisa de **Docker**: o SDK do .NET roda num contêiner (`mcr.microsoft.com/dotnet/sdk:10.0`), com o socket do Docker montado e a rede do host, para que o **Testcontainers** suba, ao lado, um Postgres, um MongoDB, um DynamoDB Local e um ElasticMQ de verdade. As imagens são puxadas na primeira vez (desligue o Cloudflare WARP antes). Sem Docker os testes de integração são **pulados com uma mensagem**, nunca aprovados em silêncio. Em um projeto só: `cd <repo>/tests/<projeto> && dotnet test --collect:"XPlat Code Coverage" --settings coverlet.runsettings` (com o SDK local e o Docker acessível).
 
-Cada execução gera um relatório Cobertura em `TestResults/` daquele projeto; os números abaixo foram produzidos assim, uma execução por serviço, em 14/09/2026 (remedido depois da leva de lockout de login/guarda contra auto-rebaixamento/revogação de JWT — ver `notes.md` 84 — que adicionou testes a `users-api`/`catalog-api` e trouxe uma nova infraestrutura `Consumers`/`Shared/Infrastructure/Auth`, majoritariamente sem cobertura, a todos os seis).
+Cada execução gera um relatório Cobertura. A **única** coisa excluída da contagem é código gerado, em `coverlet.runsettings` de cada projeto de teste: `**/obj/**` (inclui a saída do gerador de comentários do OpenAPI, 377 linhas por serviço), `**/*.Designer.cs` e `**/*ModelSnapshot.cs` das migrations do EF, e o que tem `GeneratedCodeAttribute`. **Não** se exclui `CompilerGeneratedAttribute`: ele esconde o corpo de todo método `async` (que o compilador transforma numa máquina de estados), o que inflaria o número sem testar nada (isso aconteceu numa primeira medição desta rodada e foi corrigido). As migrations escritas à mão (`Up`/`Down`) **contam**: os testes de integração as aplicam a um Postgres vazio.
 
-## Cobertura de linhas agregada: 14,9%
+## Cobertura de linhas agregada: 85,0%
 
-1.309 de 8.768 linhas, somadas entre os seis relatórios Cobertura (não uma média das seis porcentagens, já que os serviços estão longe de ter o mesmo tamanho) — coincidentemente perto dos 14,9% da medição anterior, embora o número de cada serviço individualmente tenha mudado: `users-api` e `catalog-api` ganharam cobertura real com testes novos, enquanto todos os seis perderam um pouco para a nova infraestrutura `TokenRevokedConsumer`/revocation-store, ainda sem testes (`notes.md` 84).
+5.871 de 6.908 linhas, medidas em **02/12/2026** com `scripts/test-all.sh`: **437 testes passam, 0 falham, 0 ignorados.** Antes desta rodada o agregado era 17,7% (1.845 de 10.442 linhas, 303 testes, 6 ignorados); o denominador caiu porque o código gerado deixou de ser contado, e o numerador subiu porque `Program.cs`, os endpoints, a autenticação e a persistência passaram a ser exercitados de verdade.
 
-| Serviço | Cobertura | Testes |
-|---|---|---|
-| `users-api` | 18,4% | 39 |
-| `catalog-api` | 14,4% | 25 |
-| `orders-api` | 8,5% | 35 |
-| `payments-api` | 31,1% | 52 |
-| `notifications-api` | 13,3% | 5 |
-| `platform-api` | 1,9% | 2 |
-| **Total** | **14,9%** | **158** |
+| Projeto | Linhas cobertas / total | Cobertura | Testes (todos passam) |
+|---|---|---|---|
+| `users-api` | 962 / 1.108 | 86,8% | 82 |
+| `catalog-api` | 1.436 / 1.618 | 88,8% | 125 |
+| `orders-api` | 976 / 1.253 | 77,9% | 56 |
+| `payments-api` | 982 / 1.168 | 84,1% | 65 |
+| `notifications-api` | 747 / 892 | 83,7% | 32 |
+| `platform-api` | 420 / 489 | 85,9% | 37 |
+| `notifications-function` | 252 / 253 | 99,6% | 29 |
+| `sqs-bridge` | 96 / 127 | 75,6% | 11 |
+| **Total** | **5.871 / 6.908** | **85,0%** | **437** |
 
-## Onde a cobertura está, e onde não está
+Os 6 testes do leitor DynamoDB (`DynamoNotificationReaderTests`) e os do store do `notifications-function` já rodavam no CI contra um DynamoDB Local de um service container; **localmente** ficavam ignorados. Agora um fixture sobe o DynamoDB Local (e o ElasticMQ, no `sqs-bridge`) por Testcontainers, e os mesmos testes rodam em qualquer máquina com Docker. O `payments-api` varia ±0,3 ponto entre execuções pelo tempo do serviço de polling.
 
-Mesmo padrão do monolito que este sistema substituiu: a cobertura se concentra em `Application` (serviços, validadores) e nas entidades de `Domain` — toda suíte aqui mocka sua interface de repositório e nunca toca um Postgres ou RabbitMQ real. `Endpoints`, `Infrastructure/Persistence` (repositórios, `DbContext`, migrations do EF) e a infraestrutura de consumers/broadcaster ficam em ou perto de 0%, validados manualmente em vez disso — ao vivo contra o cluster kind no navegador, ou contra um container Postgres descartável para tudo relacionado a constraints (`notes.md` 52, 54). O novo par `Consumers/TokenRevokedConsumer.cs`/`Shared/Infrastructure/Auth/InMemoryTokenRevocationStore.cs`, adicionado aos seis serviços nesta leva, segue a mesma regra — verificado ao vivo (um token revogado rejeitado por três serviços diferentes, `notes.md` 84), não por um teste automatizado.
+## Como os testes se dividem
 
-**`payments-api` continua sendo o outlier claro, embora não seja mais quase o dobro do próximo mais coberto.** Sua abstração de gateway — `SimulatedPaymentGateway`, `AbacatePayGateway`, `MercadoPagoGateway`, `PaymentGatewayChain`, `PaymentStatusPollingWorker` — é testada unitariamente com HTTP mockado via um `HttpMessageHandler` falso (`notes.md` 38), algo que nenhum outro serviço tem equivalente na sua camada `Infrastructure`. O `users-api` fechou parte da distância nesta leva (16,1% → 18,4%): a nova lógica de lockout/guarda contra auto-rebaixamento caiu direto dentro do já bem testado `UserService`/`User`, não numa camada sem cobertura.
+- **Unitários**, na camada de serviço, com repositório mockado (os que já existiam): regras de negócio, validadores, a regra determinística de preço no limite de `999.00`, o mapeamento dos gateways de pagamento com `HttpMessageHandler` falso (`notes.md` 38), o fallback/cache da cotação.
+- **De integração, com infraestrutura real** (`[Trait("Category","Integration")]`): um **Postgres** real aplica todas as migrations a um banco vazio e valida o que um mock não reproduz, como o índice único parcial de `order_items` (compra duplicada rejeitada com `23505`; pedido `Failed` ou jogo removido da biblioteca liberam a recompra), e-mail único, a unicidade de um pagamento por pedido; um **MongoDB** real valida o `ux_game_user` e o upsert atômico das avaliações sob 8 escritas concorrentes; o **DynamoDB Local** valida a reivindicação condicional que garante a idempotência das notificações (20 reivindicações concorrentes, um vencedor); o **ElasticMQ** valida a ponte para o SQS.
+- **A API de ponta a ponta**, com o `Program.cs` de verdade (`WebApplicationFactory`): login com cookie `HttpOnly`, CSRF, `/me`, logout e revogação, 401 e 403 por serviço, RBAC de admin, validação, `/health` e `/version`, os consumers e os serviços de fundo. Aí só duas coisas são trocadas: o **RabbitMQ pelo harness em memória do MassTransit**, e as chamadas HTTP a outros serviços ou a provedores externos por um falso. O cliente do Kubernetes do `platform-api` roda sobre um `DelegatingHandler` falso que serve a lista de pods e registra os PATCH.
 
-**O `payments-api` também tem mais testes que qualquer outro serviço (52); o `orders-api` tem o segundo maior número (35), mas a segunda menor cobertura** (à frente só do `platform-api`) — sua camada `Infrastructure/Persistence` é a maior entre os cinco serviços com banco de dados (`OrderRepository`, `OrdersDbContext` e quatro migrations do EF: `InitialCreate`, `AddOrderEventAuditLog`, `MultiItemOrders`, `RemoveFromLibrary`) — todas deixadas em 0%, já que as propriedades que importam ali (um índice único parcial de verdade rejeitando uma compra duplicada concorrente, ou liberar um jogo removido para recompra) foram verificadas contra uma instância Postgres real e descartável, não contra um mock, conforme `notes.md` 52 e 54.
+## O que **não** é coberto por teste automatizado
 
-**`platform-api` é o de fato mais baixo, por um motivo diferente de qualquer serviço com banco de dados.** Ele não tem camada `Domain`/`Infrastructure/Persistence` para reduzir o denominador (nenhum banco de dados — `notes.md` 75) — seus dois testes cobrem `PodService`, a única lógica de negócio que ele tem, mockando `IPodReader`. Todo o resto — `KubernetesPodReader` (o cliente real da API do Kubernetes) e `Endpoints/PlatformEndpoints.cs` — não é verificado por teste automatizado, do mesmo jeito que `Endpoints`/`Infrastructure` de todo outro serviço fica perto de 0%, e foi confirmado ao vivo contra o cluster em execução (dados reais de pods retornados através do Ingress com um token de admin, `403` com um token de player).
+- O **broker RabbitMQ real**: o harness em memória não reproduz a topologia de exchanges e filas (os nomes saem do namespace dos contratos); isso é verificado pelo `scripts/smoke.sh` no cluster (50/50).
+- O **Kubernetes real**, a **AWS real** (Lambda, SQS e DynamoDB reais: só o DynamoDB Local e o ElasticMQ) e os **provedores de pagamento reais** (sandbox).
+- O **frontend**: `repos/frontend` não tem suíte automatizada (`npm run build` e `npm run lint` são seus únicos scripts, sem `vitest`/`jest`); as telas são verificadas à mão num navegador, e `scripts/smoke.sh` e `security-test.sh` exercitam a API por trás delas.
+- Mutação: não há testes de mutação. A cobertura de linhas diz que o código **rodou**, não que a asserção certa existe; só uma invariante foi conferida quebrando-a de propósito (o índice único parcial de `order_items`, numa cópia: exatamente o teste dele falhou).
 
-## Frontend
+## O piso no CI
 
-`repos/frontend` não tem suíte de testes automatizada (`npm run build`/`npm run lint` são seus únicos scripts — sem `vitest`/`jest`). Mudanças de UI são verificadas manualmente em um navegador ao vivo contra o cluster em execução, seguindo a regra já estabelecida deste projeto para trabalho de frontend.
+O passo de teste de cada repositório coleta a cobertura e **falha se ficar abaixo de 40%** das linhas (`ubuntu-latest` já traz Docker, então os testes de integração rodam lá). O agregado de 50% é conferido por `scripts/test-all.sh`, que também falha abaixo dele.

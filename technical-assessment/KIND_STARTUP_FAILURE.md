@@ -1,5 +1,3 @@
-[English](KIND_STARTUP_FAILURE.en-US.md) · **Português**
-
 # Relatório de incidente — o `kind` não subia na máquina do desenvolvedor
 
 **Status: aberto — intermitente, causa desconhecida.** O `kind` falhou repetidamente numa máquina corporativa durante a Fase 3, funcionou por uma janela em 30/11/2026 sem nenhuma mudança que consigamos nomear, e **voltou a falhar, sob demanda, em 01/12/2026** (§7). Um problema real e separado de AppArmor foi encontrado no caminho (afeta o k3s, não o `kind`). Este relatório registra o que aconteceu, o que foi descartado, o que foi concluído errado na época e o que capturar se voltar. Registros de decisão: [`notes.md`](../spec/notes.md) 103.
@@ -119,6 +117,8 @@ Com o Cloudflare WARP **Connected**, o cluster de demonstração do k3s perdeu t
 - Sete tentativas: nomes `fiap-games` e `repo-cfg`, com e sem os pods do k3s rodando. Todas falharam.
 
 Um SIGKILL que o kernel, o Docker e o containerd não registram é compatível com um `kill` comum em espaço de usuário, ou com um caminho do kernel que não loga nada (um agente baseado em eBPF consegue sinalizar um processo sem deixar linha no log do kernel). **Esta investigação não consegue dizer qual dos dois**; por isso o sensor Falcon continua em aberto, nem inocentado nem culpado.
+
+**02/12/2026 — o que mudou depois, sem reabrir a investigação.** O `kind` **não foi testado de novo** desde 01/12: o sistema passou a ser verificado só no k3s, que não teve nenhuma falha de inicialização. A contagem de pods acima (13) é a da data: hoje são **14** (com o `notifications-api` local e o MongoDB, o Redis, o Prometheus, o Grafana e o Kong; 15 com a Lambda), e o `smoke.sh` passa **50/50** no k3s depois da fase 3 de segurança, junto com o `security-test.sh` (83 verificações, 0 achados). Nada disso foi repetido no `kind`, então o endurecimento da fase 2 e a fase 3 de segurança continuam **sem verificação no `kind`** (`SECURITY_REPORT.md` §6). Os testes automatizados (`scripts/test-all.sh`) não dependem de nenhum cluster: usam só o Docker, por Testcontainers, e portanto não são afetados por este incidente; o WARP, porém, atrapalha o pull das imagens deles, como atrapalha o do k3s.
 
 ## 8. Erros cometidos durante a investigação (mantidos para rastreabilidade)
 
