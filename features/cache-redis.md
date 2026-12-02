@@ -6,7 +6,7 @@ O `catalog-api` guarda em um Redis as respostas caras ou muito lidas: jogos, lis
 
 | | Fase 2 | Fase 3 |
 |---|---|---|
-| Cache | nenhum; cada leitura ia ao PostgreSQL | Redis 7 distribuído, usado só pelo `catalog-api` |
+| Cache | nenhum; cada leitura ia ao PostgreSQL | Redis 8 distribuído, usado só pelo `catalog-api` |
 | Cotação USD/BRL | consultada ao provedor a cada pedido | guardada por 60 minutos |
 | Invalidação | não se aplicava | por chave (jogo, resumo) e por versão (listas) |
 
@@ -53,7 +53,7 @@ Para ver o cache falhar sem efeito, escale o Redis a zero (`kubectl -n fiap-game
 
 | Chave | Padrão | Efeito |
 |---|---|---|
-| `redis.image` | `redis:7-alpine` | imagem |
+| `redis.image` | `redis:8-alpine` | imagem |
 | `redis.password` | gerada por `gen-secrets.sh` | senha (`--requirepass`) |
 | `redis.maxMemory` | `128mb` | teto de memória; política `allkeys-lru` |
 | `Redis__Host`, `Redis__Port` | `redis`, `6379` | endereço (variáveis do `catalog-api`) |

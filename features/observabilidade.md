@@ -54,7 +54,7 @@ curl -s localhost:8080/metrics | grep ^http_request_duration_seconds_count
 | `monitoring.prometheus.scrapeInterval` | `5s` | intervalo de coleta |
 | `monitoring.prometheus.retention` | `6h` | retenção (visão ao vivo, não arquivo) |
 | `monitoring.prometheus.image` | `prom/prometheus:v3.16.0` | imagem |
-| `monitoring.grafana.image` | `grafana/grafana:12.4.16` | imagem |
+| `monitoring.grafana.image` | `grafana/grafana:13.3.2` | imagem |
 | `monitoring.grafana.rootUrl` | `http://localhost/grafana/` | URL pela qual o navegador alcança o Grafana; precisa casar com o gateway (no k3s, `http://localhost:30080/grafana/`) |
 | `monitoring.grafana.adminUser` | `admin` | usuário |
 | `monitoring.grafana.adminPassword` | gerada | senha |
