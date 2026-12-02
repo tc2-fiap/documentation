@@ -4,7 +4,7 @@ Gherkin scenarios describing the observable, cross-service behavior of the distr
 
 Per-service CRUD/auth behavior (register, login, get/list/update/delete, pagination) already has a proven template in that document — restate it per service when each repo is scaffolded. This file covers what's *new* in the distributed system: event flows crossing service boundaries, order lifecycle, gateway selection, cross-service authorization, and Kubernetes deployment shape.
 
-**Phases.** Every feature whose heading says *(Phase 3)* was added in Phase 3 (gateway, reviews, cache, observability, notifications processor); every other feature is the Phase 2 baseline, unchanged in meaning (the Phase 2 documents are frozen in [`../phase-2/`](../phase-2/README.md)). The one Phase 2 feature Phase 3 reshaped is the notification step of the registration and purchase flows: it now depends on the notifications processor (see *Notifications processor and source (Phase 3)* below).
+**Phases.** Every feature whose heading says *(Phase 3)* was added in Phase 3 (gateway, reviews, cache, observability, notifications processor); every other feature is the Phase 2 baseline, unchanged in meaning. The one Phase 2 feature Phase 3 reshaped is the notification step of the registration and purchase flows: it now depends on the notifications processor (see *Notifications processor and source (Phase 3)* below).
 
 ---
 

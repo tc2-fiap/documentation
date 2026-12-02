@@ -1,10 +1,8 @@
-# Topologia dos serviços — Fase 3 (atual)
+# Topologia dos serviços
 
-> Esta é a topologia **da Fase 3**. A da Fase 2 (nginx-ingress, nove pods) está congelada em [`../phase-2/diagrams/service-topology.md`](../phase-2/diagrams/service-topology.md), e [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md) mostra a diferença entre as duas num único desenho.
+Como uma requisição do navegador chega a cada serviço pelo **Kong** (o API Gateway, que valida o JWT) e como os serviços se conectam: leitura síncrona de preço, eventos pelo RabbitMQ, um schema do Postgres por serviço, MongoDB e Redis para o que não é transacional, e o caminho das notificações serverless. Contexto: [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) §1.
 
-Como uma requisição do navegador chega a cada serviço através do **Kong** (o API Gateway, que valida o JWT), e como os serviços se conectam entre si: leitura síncrona de preço, eventos via RabbitMQ, cada serviço transacional com seu próprio schema no Postgres, e os dados que não são transacionais (avaliações, cache) em MongoDB e Redis. Referenciado em `../architecture/ARCHITECTURE.md` §1.
-
-Estas setas são também, literalmente, a lista de permissões das **12 `NetworkPolicy`** de `orchestration/templates/network-policy.yaml`, aplicadas pelo Calico no `kind` e verificadas no k3s com um teste de controle negativo: uma conexão que não está desenhada aqui é bloqueada.
+As setas de entrada para os dados e entre os serviços são, literalmente, a lista de permissões das `NetworkPolicy` de `orchestration/templates/network-policy.yaml`: uma conexão que não está desenhada aqui é bloqueada.
 
 ```mermaid
 flowchart LR
@@ -44,9 +42,9 @@ flowchart LR
     Notifications -->|"só no processador local ou both"| Postgres
 
     RabbitMQ -.->|"processador lambda ou both"| Bridge["sqs-bridge"]
-    Bridge -.-> SQS[("SQS (AWS)")]
-    SQS -.-> Lambda["notifications-function\n(AWS Lambda)"]
-    Lambda --> Dynamo[("DynamoDB (AWS)")]
+    Bridge -.-> SQS[("SQS\nAWS ou ElasticMQ")]
+    SQS -.-> Lambda["notifications-function\nLambda na AWS ou runner local"]
+    Lambda --> Dynamo[("DynamoDB\nAWS ou DynamoDB Local")]
     Notifications -.->|"leitura, só em lambda ou both"| Dynamo
 
     Prometheus["Prometheus"] -.->|"raspa /metrics"| Users
@@ -54,4 +52,4 @@ flowchart LR
     Grafana -.-> Prometheus
 ```
 
-As avaliações do catálogo (a nota recalculada por evento, a etiqueta de compra e os nomes dos autores) estão detalhadas em [`review-flow.md`](review-flow.md). O desenho mostra **todos** os caminhos ao mesmo tempo; quais deles existem em um dado cluster depende de uma única configuração, `global.notifications.processor`: veja [`notification-modes.md`](notification-modes.md). Sem a parte AWS (`sqs-bridge`, SQS, Lambda, DynamoDB), o sistema sobe com **14 pods**; com ela, **15**.
+As avaliações do catálogo (nota recalculada por evento, etiqueta de compra, nomes dos autores) estão em [`review-flow.md`](review-flow.md). O desenho mostra todos os caminhos ao mesmo tempo; quais existem em um cluster depende de `global.notifications.processor` e de `global.aws.local.enabled` ([modos de notificação](notification-modes.md)). Sem a parte serverless o sistema tem 14 pods; com a AWS real, 15; com a AWS local (ElasticMQ, DynamoDB Local e o runner, além do `sqs-bridge`), 18.

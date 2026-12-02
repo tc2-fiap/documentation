@@ -17,7 +17,7 @@ Two companion documents:
 
 This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md); to run it, see [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md) (both Portuguese-only since Phase 3).
 
-> **Phase 3 (current).** This spec describes the system as it is now. The **Phase 2** spec, as it was, is frozen in [`../phase-2/spec/instructions.md`](../phase-2/spec/instructions.md), and [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md) draws the exact difference. Which sections are which:
+> **Phase 3 (current).** This spec describes the system as it is now; [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md) draws the exact difference from Phase 2. Which sections are which:
 >
 > | Section | Phase 2 | Phase 3 |
 > |---|---|---|
@@ -116,7 +116,9 @@ PaymentsAPI **does not decide payments itself** — it delegates to an `IPayment
 
 Persists one `Payment` row per order — the actual request/response payload exchanged with the gateway (even the simulated one documents its own deterministic decision this way), not just the resulting status. `OrderPlacedEvent` is idempotent, keyed on `OrderId`: a redelivery is detected and skipped before charging again. Admin-only: `GET /api/payments/{orderId}`. See [`notes.md`](notes.md) 27.
 
-### 4.5 NotificationsAPI — three pieces since Phase 3, and a local or Lambda processor chosen by setting ([`notes.md`](notes.md) 102, 106)
+### 4.5 NotificationsAPI
+
+Three pieces since Phase 3, and a local or Lambda processor chosen by setting ([`notes.md`](notes.md) 102, 106).
 
 Sending moved out of this service. **`notifications-function`** (own repo; an AWS Lambda, AWS SAM) is triggered by an SQS queue and carries the behaviour this section used to describe: it consumes `UserCreatedEvent` (welcome email) and `PaymentProcessedEvent` (purchase confirmation on `Approved`, payment-failed notice on `Rejected`), idempotent on both through a persisted notification keyed `user-created:{UserId}` / `payment-processed:{OrderId}` (now a DynamoDB conditional put, since SQS delivers at least once). Delivery is a runtime switch (`EmailProvider` = `console` default, `resend` optional) that records the actual provider request and response ([`notes.md`](notes.md) 29). It keeps the `UserProjection` (UserId → Name/Email) in DynamoDB — `PaymentProcessedEvent` carries only a `UserId`, and a cloud Lambda cannot reach the cluster's Postgres ([`notes.md`](notes.md) 30).
 

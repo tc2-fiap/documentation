@@ -32,9 +32,22 @@ kubectl scale deployment --all -n fiap-games --replicas=1
 kubectl wait --namespace fiap-games --for=condition=ready pod --all --timeout=180s
 ```
 
+## Reimplantando o runner local da Lambda
+
+Com `global.aws.local.enabled=true` (ou `make local-aws` no Compose), o `notifications-function-local` roda a mesma `Function` da Lambda, lendo uma fila ElasticMQ e gravando num DynamoDB Local. A imagem é `ghcr.io/tc2-fiap/notifications-function-local:latest`, publicada pelo CI do `notifications-function` a cada push na `main`. Para pegar uma versão nova:
+
+```bash
+kubectl -n fiap-games rollout restart deploy/notifications-function-local
+kubectl -n fiap-games rollout status deploy/notifications-function-local
+kubectl -n fiap-games logs deploy/notifications-function-local --tail=20   # "local notifications-function ready: queue ..." na subida
+EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh http://localhost:30080         # Welcome e PurchaseConfirmation com source=lambda
+```
+
+Como no resto do sistema, confira que o pod novo realmente subiu com a imagem nova (veja a seção de verificação abaixo) antes de concluir que a correção chegou ao cluster.
+
 ## Testando as alterações locais de todos os serviços de uma vez
 
-Às vezes uma mudança realmente afeta as sete imagens — um arquivo do kernel compartilhado editado na cópia duplicada de cada serviço (`notes.md` 21), ou uma mudança transversal como adicionar um novo evento consumido em todo mundo. O ciclo de um único serviço acima continua valendo, só que em loop, com os overrides de todos os serviços reunidos em um único `helm upgrade`:
+Às vezes uma mudança realmente afeta as sete imagens — um arquivo do kernel compartilhado editado na cópia duplicada de cada serviço, ou uma mudança transversal como adicionar um novo evento consumido em todo mundo. O ciclo de um único serviço acima continua valendo, só que em loop, com os overrides de todos os serviços reunidos em um único `helm upgrade`:
 
 ```bash
 cd repos   # ou onde quer que os sete repos de serviço estejam, lado a lado

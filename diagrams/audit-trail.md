@@ -1,8 +1,6 @@
-# Trilha de auditoria por pedido — Fase 3 (atual)
+# Trilha de auditoria por pedido
 
-> Versão da **Fase 3**. A da Fase 2 está congelada em [`../phase-2/diagrams/audit-trail.md`](../phase-2/diagrams/audit-trail.md). O que mudou: a notificação passa a trazer o **`source`**, e o `notifications-api` lê a notificação do Postgres, do DynamoDB ou das duas fontes juntas, conforme o `global.notifications.processor` ([`notification-modes.md`](notification-modes.md)).
-
-Como a tela de admin compõe o histórico completo de um pedido a partir de quatro endpoints admin-only independentes — cada serviço devolvendo só o próprio dado, nunca uma junção entre schemas. Referenciado em `../architecture/ARCHITECTURE.md` §6.
+Como a tela de admin compõe o histórico completo de um pedido a partir de quatro endpoints exclusivos de admin, cada serviço devolvendo só o próprio dado, nunca uma junção entre schemas. Cada notificação traz o `source` (`local` ou `lambda`), e o `notifications-api` lê do Postgres, do DynamoDB ou das duas fontes, conforme o processador configurado ([modos de notificação](notification-modes.md)). Contexto: [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) §6.
 
 ```mermaid
 flowchart TB

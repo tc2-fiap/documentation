@@ -4,7 +4,7 @@
 
 ## Scope, if built
 
-This would be a **read-only conversion for display only**. `Order.Price` stays the single source of truth in BRL; the payment gateway's deterministic price rule (`notes.md` 6) keys off the same BRL decimal it does today. Nothing about purchase, settlement, or the payment rule changes — a quoted USD figure would be advisory only (e.g. a small "(~US$ 5.53)" next to a catalog card's `R$ 29,99`), never a value the client can act on or the backend needs to trust.
+This would be a **read-only conversion for display only**. `Order.Price` stays the single source of truth in BRL; the payment gateway's deterministic price rule keys off the same BRL decimal it does today. Nothing about purchase, settlement, or the payment rule changes — a quoted USD figure would be advisory only (e.g. a small "(~US$ 5.53)" next to a catalog card's `R$ 29,99`), never a value the client can act on or the backend needs to trust.
 
 This is the concrete case `notes.md` 36's revisit clause anticipates ("if a second currency is ever introduced") — except scoped narrowly enough that it wouldn't actually reopen that decision: no DTO needs a currency field, because BRL remains the only currency anything transacts in.
 
@@ -54,5 +54,5 @@ curl -s https://open.er-api.com/v6/latest/BRL | jq '.rates.USD * 100'
 ## Where this would plug in, if built
 
 - Likely lives in `catalog-api` (it already owns `Game.Price`) as a thin proxy/cache in front of Frankfurter, rather than having the frontend call a third-party API directly from the browser — keeps the API key/rate-limit surface (if the provider ever requires one) server-side, and gives one place to cache a daily rate instead of one fetch per page load.
-- Frontend: a small addition next to `formatPrice()` in `src/utils/currency.ts` (`repos/frontend/`), rendered only if the conversion is available — degrading gracefully to R$-only if the rate lookup fails or is slow, the same "off means off" pattern already used for the Google sign-in button and Resend email (`notes.md` 28, 29).
+- Frontend: a small addition next to `formatPrice()` in `src/utils/currency.ts` (`repos/frontend/`), rendered only if the conversion is available — degrading gracefully to R$-only if the rate lookup fails or is slow, the same "off means off" pattern already used for the Google sign-in button and Resend email.
 - If this gets built, record it in `../spec/notes.md` with the usual shape: the decision, why now, what was rejected, and what would reopen it.

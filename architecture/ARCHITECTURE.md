@@ -1,179 +1,217 @@
-> **Fase 3 (atual).** Este documento descreve o sistema **como ele está hoje**, com a Fase 3 integrada às seções que ela altera. A arquitetura da **Fase 2**, como ela era, está congelada em [`../phase-2/architecture/ARCHITECTURE.md`](../phase-2/architecture/ARCHITECTURE.md), e a **diferença exata** entre as duas está em [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md) (resumo no §9).
-
 # FIAP Games — Arquitetura
 
-Veja [`../context/OVERVIEW.md`](../context/OVERVIEW.md) para entender por que este sistema existe e o que ele entrega; este documento é o aprofundamento técnico — como ele foi de fato construído.
+Como o sistema é construído: serviços, dados, eventos, segurança e implantação. Para o motivo de ele existir, veja [`OVERVIEW.md`](../context/OVERVIEW.md); para subir o sistema, [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md). O registro de cada decisão, com a alternativa rejeitada, está em [`notes.md`](../spec/notes.md).
 
-## 1. Arquitetura da solução
+## 1. Visão geral
 
 ```
-users-api/            # cadastro, login, login com Google, emissão de JWT, papéis
-catalog-api/          # o catálogo de jogos — apenas dado de referência de produto
-orders-api/           # o agregado Order, o ciclo de vida da compra, a biblioteca, o log de auditoria
-payments-api/         # abstração do gateway de pagamento, registros de pagamento persistidos
-notifications-api/    # notificações de boas-vindas e de compra: processa localmente (`local`, padrão) e/ou lê o DynamoDB (`lambda`); cada notificação traz `source`
-platform-api/         # introspecção de pods do Kubernetes para o painel de saúde do sistema (admin) — sem banco de dados, sem schema
-frontend/             # React + Vite — o único serviço acessado diretamente pelo navegador; também guarda o design/, os ativos de marca
-orchestration/        # Postgres, RabbitMQ, MongoDB, Redis, Kong, Prometheus/Grafana, chart Helm guarda-chuva
-notifications-function/  # Fase 3: a AWS Lambda (AWS SAM) que trata as notificações, acionada por SQS; grava no DynamoDB
-sqs-bridge/           # Fase 3: encaminha dois eventos do RabbitMQ para o SQS (lado do cluster da Lambda)
+users-api/               cadastro, login, login com Google, emissão do JWT, papéis
+catalog-api/             catálogo de jogos, avaliações (MongoDB), cache (Redis), cotação USD/BRL
+orders-api/              pedidos, biblioteca, log de auditoria por pedido
+payments-api/            gateway de pagamento (simulado por padrão), registros de pagamento
+notifications-api/       notificações de boas-vindas e de compra: processa localmente e/ou lê o DynamoDB
+platform-api/            introspecção de pods para o painel de saúde do sistema (admin), sem banco
+notifications-function/  a função serverless (AWS SAM) que trata as notificações a partir de uma fila SQS
+sqs-bridge/              leva dois eventos do RabbitMQ para a fila SQS
+frontend/                React + Vite, o único serviço acessado pelo navegador
+orchestration/           chart Helm guarda-chuva, Docker Compose, Kong, Prometheus e Grafana, scripts
+documentation/           este repositório
 ```
 
-Dez repositórios de código independentes sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap), clonados como irmãos, lado a lado — veja `GETTING_STARTED.md` §1. O `documentation` (este repositório) é publicado separadamente (também em `github.com/tc2-fiap/documentation`) e não faz parte desse layout local — é material de referência, não algo que o sistema em execução ou sua build precisem em disco (`notes.md` 47, 49).
+São dez repositórios de código independentes em [`github.com/tc2-fiap`](https://github.com/tc2-fiap), clonados lado a lado; a documentação é lida no GitHub e não participa da execução. Cada repositório de backend segue a mesma divisão interna: `Domain` → `Application` → `Infrastructure`, com `Endpoints` na camada mais externa e as dependências apontando para dentro. O código compartilhado (resultados, autenticação, tratamento de erros) é **copiado** em cada serviço, não empacotado.
 
-Cada um desses dez repositórios tem seu próprio `README.md` (`notes.md` 34, 44). Cada repositório de backend segue a mesma camada interna usada pelos módulos do `base-project` — `Domain` → `Application` → `Infrastructure`, com `Endpoints` na camada mais externa, dependências apontando para dentro — mas como a estrutura do repositório *inteiro*, não um módulo dentro de um host compartilhado. Código de kernel livre de framework (`Result`, `Entity`, `IRepository`, paginação) e infraestrutura de JWT/tratamento de erros são **duplicados por serviço**, não empacotados (`notes.md` 21) — seis cópias de ~13 arquivos pequenos, escolha feita em vez de um pacote NuGet compartilhado especificamente para evitar reintroduzir o acoplamento que a separação pretendia eliminar. O `platform-api` é o único serviço sem nenhuma camada `Domain`/`Infrastructure/Persistence` — não possui agregado próprio, só um par `Application`/`Infrastructure` fino envolvendo a API do Kubernetes (`notes.md` 75).
-
-Veja o diagrama: [Topologia dos serviços (Fase 3)](../diagrams/service-topology.md). A versão da Fase 2 está em [`../phase-2/diagrams/service-topology.md`](../phase-2/diagrams/service-topology.md).
-
-Toda seta em direção ao Postgres usa um role restrito a exatamente um schema — uma consulta entre schemas é recusada pelo próprio Postgres, verificado ao vivo ao tentar uma com as credenciais de outro serviço (`instructions.md` §14).
+Diagrama: [topologia dos serviços](../diagrams/service-topology.md). Cada seta para o Postgres usa um role restrito a um único schema, então uma consulta entre schemas é recusada pelo próprio banco.
 
 ## 2. Modelo de domínio
 
-| Serviço | Agregado/entidade | Campos principais |
+| Serviço | Entidade | Campos principais |
 |---|---|---|
-| `users-api` | `User` | Id, Name, Email (único), PasswordHash (anulável — nulo para contas somente-Google), GoogleSubjectId, Role (`Player`/`Admin`) |
-| `users-api` | `UserEvent` | Id, UserId, EventType, Payload (JSON bruto), OccurredAtUtc — o log de auditoria de eventos de todo o sistema (`notes.md` 43) |
-| `catalog-api` | `Game` | Id, Title, Genre, Platform, Description, Price, ReleaseDate, CoverImageUrl (anulável — só exibição, ver §5.3), RatingAverage (anulável) e RatingCount — a nota derivada das avaliações, recalculada por um evento (§5.5) |
-| `catalog-api` | `GameReview` (MongoDB) | Id, GameId, UserId (único por jogo e usuário), Rating (1–5), Comment (até 1000), Purchased (`bool?`, a etiqueta *comprou*), Status (`Visible`/`Removed`) e o registro de moderação (critério, motivo, quem, quando) (§5.5) |
-| `orders-api` | `Order` | Id, UserId, Status (`Pending → Paid \| Failed`, unidirecional), CreatedAtUtc, UpdatedAtUtc — um checkout de carrinho registra um único `Order` para vários jogos, então preço e identidade por jogo vivem em `OrderItem`, não aqui (`notes.md` 51) |
-| `orders-api` | `OrderItem` | Id, OrderId, GameId, Price (**snapshot**, nunca ao vivo); UserId e Status são cópias desnormalizadas do `Order` pai, mantidas em sincronia por `Order.MarkPaid`/`MarkFailed` — necessárias só para viabilizar as duas restrições de banco abaixo; `Order.Status` continua sendo a fonte única da verdade (`notes.md` 51, 52); RemovedFromLibraryAtUtc (opcional, unidirecional) marca o item como removido da biblioteca — um campo independente de `Status`, que nunca reverte o pedido (`notes.md` 54) |
-| `orders-api` | `OrderEvent` | Id, OrderId, EventType, Payload (JSON bruto), OccurredAtUtc — o log de auditoria por pedido |
-| `payments-api` | `Payment` | Id, OrderId (único), UserId, Price, Status (`Processing`/`Approved`/`Rejected` — só interno, nunca trafega entre serviços), Gateway, ExternalReference, RequestPayload, ResponsePayload, PixCopyPasteCode, PixQrCodeBase64 (ambos anuláveis — só gateways PIX reais, ver §5.3), NextPollAtUtc, PollAttempts |
-| `notifications-api` | `Notification` | Id, DedupeKey (único), Type, UserId, OrderId (anulável), Recipient, Subject, Body, Channel, Status, ProviderRequestPayload, ProviderResponsePayload — **só no processador `local`/`both`**, no schema `notifications` do Postgres |
-| `notifications-api` | `UserProjection` | UserId (chave), Name, Email — um read-model local (só em `local`/`both`), não uma leitura entre serviços (ver §5) |
-| `notifications-api` | `NotificationRecord` | o modelo de **leitura** que a API devolve, venha de onde vier: os mesmos campos da `Notification` mais **`Source`** (`local` ou `lambda`), dizendo quem processou (`notes.md` 106) |
-| `notifications-function` | item `Notification` / `UserProjection` (DynamoDB) | a mesma forma da linha antiga do Postgres; a Lambda grava `Source = "lambda"` em cada item. Fica na AWS, fora do cluster (`notes.md` 102) |
+| `users-api` | `User` | Id, Name, Email (único), PasswordHash (nulo em contas só-Google), GoogleSubjectId, Role (`Player`/`Admin`) |
+| `users-api` | `UserEvent` | Id, UserId, EventType, Payload (JSON), OccurredAtUtc: log de auditoria de todo o sistema |
+| `catalog-api` | `Game` | Id, Title, Genre, Platform, Description, Price, ReleaseDate, CoverImageUrl, RatingAverage e RatingCount (derivados das avaliações) |
+| `catalog-api` | `GameReview` (MongoDB) | Id, GameId, UserId (único por jogo e usuário), Rating (1–5), Comment, Purchased (`bool?`), Status (`Visible`/`Removed`) e o registro de moderação |
+| `orders-api` | `Order` | Id, UserId, Status (`Pending → Paid \| Failed`, só nesse sentido), CreatedAtUtc, UpdatedAtUtc |
+| `orders-api` | `OrderItem` | Id, OrderId, GameId, Price (snapshot do preço no pedido), RemovedFromLibraryAtUtc; UserId e Status são cópias do pedido, mantidas só para sustentar os índices únicos |
+| `orders-api` | `OrderEvent` | Id, OrderId, EventType, Payload (JSON), OccurredAtUtc: log de auditoria por pedido |
+| `payments-api` | `Payment` | Id, OrderId (único), UserId, Price, Status (`Processing`/`Approved`/`Rejected`), Gateway, ExternalReference, payloads de request e response, dados PIX (gateways reais), NextPollAtUtc, PollAttempts |
+| `notifications-api` | `Notification`, `UserProjection` | só no processador `local`/`both`, no schema `notifications`; a projeção guarda nome e e-mail do usuário, atualizados por `UserCreatedEvent` |
+| `notifications-api` | `NotificationRecord` | o modelo de leitura que a API devolve, venha do Postgres ou do DynamoDB, com o campo `Source` (`local` ou `lambda`) |
+| `notifications-function` | itens `Notification` e `UserProjection` (DynamoDB) | a mesma forma das linhas do Postgres, com `Source = "lambda"` |
 
-## 3. Stack tecnológico
+## 3. Stack
 
-- **.NET 10**, ASP.NET Core Minimal APIs.
-- **PostgreSQL** via EF Core/Npgsql — uma instância, um schema e um role por serviço (`notes.md` 13, 14).
-- **RabbitMQ** via **MassTransit** — escolhido em vez do `RabbitMQ.Client` bruto especificamente pelo seu outbox transacional com EF Core (`notes.md` 12, 15, 22).
-- **JWT RS256** (`notes.md` 111, que substitui a 19): só o `users-api` guarda a chave privada e assina; os outros serviços e o Kong validam com a chave pública, então um serviço comprometido não forja tokens. O navegador guarda a sessão num cookie `HttpOnly; SameSite=Strict` (sem token em `localStorage`), com proteção contra CSRF por cabeçalho `X-Requested-With` + `Sec-Fetch-Site`; scripts continuam usando `Authorization: Bearer`. Os segredos são gerados por `scripts/gen-secrets.sh`, nenhum vai no repositório.
-- **Google Identity Services** (verificação de ID token, não o fluxo de redirecionamento OAuth) para login opcional (`notes.md` 28).
-- **FluentValidation**, **Serilog** (logging estruturado em JSON), **BCrypt** para hash de senha.
-- **xUnit** + **NSubstitute** para os testes unitários de camada de serviço, e **Testcontainers** + `WebApplicationFactory` para os de integração, que sobem um Postgres, um MongoDB, um DynamoDB Local e um ElasticMQ reais e o `Program.cs` de cada serviço (`notes.md` 113). O RabbitMQ é trocado pelo harness em memória do MassTransit nesses testes.
-- **React 19 + Vite + TypeScript**, `react-router-dom`, sem framework de UI — o frontend chama apenas caminhos relativos `/api/*`.
-- **Um `LocaleContext` feito à mão** (alternância de UI Inglês/Português, espelhando o padrão já existente do `AuthContext` em vez de adicionar uma biblioteca de i18n) e `Intl.NumberFormat`, um formatador para `pt-BR`/BRL e outro para `en-US`/USD, para exibição de preços (`notes.md` 35, 36, 39) — todo preço no backend continua sendo um `decimal` em BRL; o valor em USD é uma conversão só para exibição, nunca um valor que algum serviço armazena ou confia.
-- **Helm** — um subchart por repositório, um chart guarda-chuva em `orchestration` (`notes.md` 20).
-- **Kubernetes local** — qualquer um: `kind` (o original, instável na máquina de desenvolvimento), **k3s** (verificado), minikube (não testado), ou **Docker Compose** sem Kubernetes (`orchestration/compose/`, `notes.md` 103). Cada repositório de serviço também roda de forma independente (`notes.md` 24).
-- **Kong** (API Gateway, modo DB-less) — único ponto de entrada; valida o JWT na borda (`notes.md` 99).
-- **MongoDB** (avaliações do catálogo) e **Redis** (cache distribuído) — a persistência poliglota da Fase 3 (`notes.md` 100).
-- **Prometheus + Grafana** — métricas de `users-api` e `catalog-api` e um dashboard provisionado (`notes.md` 101).
-- **AWS Lambda + SQS + DynamoDB** (AWS SAM) — o caminho serverless das notificações, implantado em us-east-2 e verificado ponta a ponta; o CI redeploya a Lambda a cada push na `main` (`notes.md` 102, 104, 105).
+- **.NET 10**, ASP.NET Core Minimal APIs, FluentValidation, Serilog (log JSON), BCrypt.
+- **PostgreSQL** (EF Core/Npgsql): uma instância, um schema e um role por serviço.
+- **RabbitMQ** com **MassTransit**, pelo outbox transacional com EF Core.
+- **JWT RS256**: só o `users-api` tem a chave privada e assina; os demais serviços e o Kong validam com a chave pública. O navegador guarda a sessão num cookie `HttpOnly; SameSite=Strict` (sem token em `localStorage`), protegido contra CSRF pelo cabeçalho `X-Requested-With` e por `Sec-Fetch-Site`. Scripts usam `Authorization: Bearer`.
+- **Google Identity Services** (verificação de ID token) para o login opcional com Google.
+- **Kong** (modo sem banco) como ponto de entrada único.
+- **MongoDB** (avaliações) e **Redis** (cache) no `catalog-api`.
+- **Prometheus e Grafana** para métricas.
+- **AWS Lambda, SQS e DynamoDB** (AWS SAM) para as notificações serverless, ou os equivalentes locais (ElasticMQ, DynamoDB Local e um runner), veja a seção 8.
+- **React 19, Vite e TypeScript**, sem framework de UI; o frontend chama só caminhos relativos `/api/*`. Idioma inglês/português e preço em R$ ou em USD convertido são tratados no cliente; todo preço no backend é um `decimal` em BRL.
+- **Helm** (um subchart por repositório) e **Docker Compose**, que roda o sistema sem Kubernetes.
 
 ## 4. Persistência
 
-Diferente do MongoDB sem schema do `base-project` (apenas migrações de índice), este sistema usa **migrações relacionais comuns do EF Core** por serviço, com a tabela `__EFMigrationsHistory` de cada serviço vivendo dentro do seu próprio schema. As migrações rodam automaticamente na inicialização do container (`db.Database.Migrate()`), protegidas por um init container `wait-for-postgres` em todo serviço com banco — sem ele, uma subida verdadeiramente fria do cluster entra em corrida com o Postgres e o processo do serviço quebra antes que o Postgres esteja pronto para aceitar conexões (`notes.md` 25).
+Cada serviço usa migrações do EF Core, aplicadas na subida (`Database.Migrate()`), com a tabela `__EFMigrationsHistory` dentro do próprio schema. Todo serviço com banco tem um init container `wait-for-postgres`: numa subida a frio, sem ele, o serviço cai antes de o Postgres aceitar conexões.
 
-A partir da Fase 3 o sistema é **poliglota**: o Postgres continua sendo o único banco dos serviços transacionais, e há três outros armazenamentos, cada um onde cabe: **MongoDB** (avaliações de jogos do `catalog-api`, dado sem schema e não transacional), **Redis** (cache do `catalog-api`, tolerante a falhas: uma queda degrada para cache miss, nunca para erro) e **DynamoDB** (as notificações tratadas pela Lambda, na AWS). O `notifications-api` só tem schema no Postgres quando o processador é `local` ou `both` (`notes.md` 13, 100, 102, 106).
+O Postgres guarda os dados transacionais. Os outros armazenamentos entram onde se encaixam:
 
-O `orders-api` também carrega as tabelas do **outbox transacional do MassTransit com EF Core** (`InboxState`, `OutboxMessage`, `OutboxState`) no seu próprio schema — o mecanismo que torna atômicos a escrita do pedido e o `OrderPlacedEvent` (§5).
+| Armazenamento | Uso | Falha |
+|---|---|---|
+| MongoDB | avaliações de jogos (dado sem schema, não transacional) | — |
+| Redis | cache do `catalog-api` (listagem, jogos, cotação, resumos de avaliações) | uma queda vira cache miss, nunca erro |
+| DynamoDB | notificações tratadas pela função serverless | — |
 
-## 5. Comunicação orientada a eventos
+O `orders-api` guarda também as tabelas do outbox do MassTransit, que tornam atômicos a gravação do pedido e a publicação do `OrderPlacedEvent`.
 
-Dois fluxos, ambos contratos fixos entre serviços (`instructions.md` §8). **Quem notifica** depende de uma configuração (`global.notifications.processor`: `local`, `lambda` ou `both`; [`notification-modes.md`](../diagrams/notification-modes.md)); os contratos de evento são os mesmos nos três modos — renomear ou remodelar qualquer um deles casualmente quebra seis serviços de uma vez. O contrato do fluxo de compra *foi* deliberadamente remodelado uma vez, para suportar pedidos com múltiplos itens — a única exceção documentada a essa regra, não um desvio casual (`notes.md` 51).
+## 5. Eventos
 
-### 5.1 Cadastro
+Os contratos de evento são fixos entre serviços ([`instructions.md`](../spec/instructions.md) §8) e valem para os três modos de notificação. Renomear ou remodelar um evento afeta vários serviços de uma vez.
 
-Veja o diagrama: [Fluxo de cadastro (Fase 3)](../diagrams/registration-flow.md), com os dois processadores de notificação. A versão da Fase 2 está em [`../phase-2/diagrams/registration-flow.md`](../phase-2/diagrams/registration-flow.md).
+### 5.1 Cadastro e 5.2 compra
 
-### 5.2 Compra
+Diagramas: [cadastro](../diagrams/registration-flow.md) e [compra](../diagrams/purchase-flow.md).
 
-Veja o diagrama: [Fluxo de compra (Fase 3)](../diagrams/purchase-flow.md). Pedido e pagamento não mudaram da Fase 2; só muda quem recebe o `PaymentProcessedEvent` para notificar. A versão da Fase 2 está em [`../phase-2/diagrams/purchase-flow.md`](../phase-2/diagrams/purchase-flow.md).
+Na compra, o `orders-api` lê o preço de cada jogo no `catalog-api` por HTTP, antes de o fluxo começar. Depois do `OrderPlacedEvent` nenhum serviço espera outro. Duas proteções valem na criação do pedido:
 
-A leitura síncrona de preço (§ Orders → Catalog) é uma consulta que acontece *antes* do fluxo começar, uma vez por jogo pedido — o fluxo em si nunca bloqueia esperando outro serviço depois que o `OrderPlacedEvent` é publicado (`instructions.md` §6, §8). Antes até dessa leitura, o `OrderService.CreateAsync` verifica `IOrderRepository.GetConflictingGameIdsAsync(userId, gameIds)` — um usuário que já possui qualquer jogo pedido (`Paid`) ou tem uma compra em andamento para ele (`Pending`) tem o pedido *inteiro* rejeitado com `409 Conflict`, tudo ou nada em vez de cumprimento parcial; um item anterior `Failed` nunca bloqueia uma nova tentativa (`notes.md` 42). Essa verificação sozinha é vulnerável a condição de corrida (TOCTOU) sob requisições concorrentes, então ela é reforçada por dois índices únicos reais do Postgres em `order_items` — `(order_id, game_id)` e um índice parcial `(user_id, game_id) WHERE status <> 'Failed'` — que o `OrderService.CreateAsync` também precisa capturar como uma violação de unicidade (`DbUpdateException`/`PostgresException`) e traduzir para o mesmo `409`, para o caso raro de duas requisições concorrentes passarem ambas pela verificação da aplicação (`notes.md` 52, verificado contra uma instância real do Postgres).
+- Quem já possui um jogo (`Paid`) ou tem uma compra em andamento dele (`Pending`) recebe `409` para o pedido inteiro. Um item `Failed` não bloqueia nova tentativa.
+- Como a verificação da aplicação sozinha tem condição de corrida, dois índices únicos do Postgres em `order_items` a reforçam: `(order_id, game_id)` e um índice parcial `(user_id, game_id) WHERE Status <> 'Failed' AND RemovedFromLibraryAtUtc IS NULL`. O serviço traduz a violação de unicidade para o mesmo `409`.
 
-**Idempotência, na prática.** Todo consumer acima ou verifica uma chave de dedupe antes de agir (as notificações, nos dois eventos: o `notifications-api` por uma chave única no Postgres, a Lambda por um *put* condicional no DynamoDB, já que a SQS entrega pelo menos uma vez) ou é naturalmente idempotente pelo próprio estado do domínio (`MarkPaid`/`MarkFailed` do `orders-api` viram no-op assim que o pedido sai de `Pending`; `payments-api` verifica se já existe um `Payment` antes de cobrar). Verificado ao vivo com uma ferramenta descartável de replay do MassTransit: reentregar qualquer um desses três eventos produz zero efeitos duplicados — nenhum segundo e-mail, nenhum segundo `Payment`, nenhum pedido revertendo de estado.
+**Idempotência.** Todo consumidor verifica uma chave de deduplicação ou é idempotente pelo estado do domínio: as notificações usam uma chave única (Postgres) ou um *put* condicional (DynamoDB, porque a SQS entrega ao menos uma vez); `MarkPaid` e `MarkFailed` não fazem nada depois que o pedido sai de `Pending`; o `payments-api` confere se já existe um `Payment` antes de cobrar.
 
-**Quando um gateway real está configurado** (`PaymentGateway:Providers` inclui `abacatepay` e/ou `mercadopago`), o passo `P->>P: IPaymentGateway.ChargeAsync` do diagrama de fluxo de compra passa a resolver via `PaymentGatewayChain` e pode retornar `Processing` em vez de um resultado final — o `payments-api` ainda persiste a linha `Payment`, mas **não** publica `PaymentProcessedEvent` ainda. Um `PaymentStatusPollingService` em background então consulta o provedor real com backoff exponencial até resolver (ou expirar em um `Rejected` forçado), publicando só então. O `Order` permanece `Pending` o tempo todo do ponto de vista do `orders-api` — nenhum contrato de evento mudou. Veja `notes.md` 38 para o design completo, incluindo por que o polling substitui o receptor de webhook, que está construído mas atualmente inativo.
+**Gateway de pagamento real.** Com `PaymentGateway:Providers` contendo `abacatepay` e/ou `mercadopago`, a cobrança pode voltar `Processing`. O `payments-api` grava o `Payment` e só publica o `PaymentProcessedEvent` quando o provedor responde: um serviço em segundo plano consulta o provedor com backoff exponencial. O receptor de webhook existe, mas fica inativo enquanto não houver URL pública. Veja `notes.md` 38.
 
-### 5.3 Exibição da cotação, o checkout e o status ao vivo (adições síncronas/HTTP, sem eventos novos)
+### 5.3 Adições HTTP que não criam eventos
 
-Quatro adições posteriores, puramente síncronas/HTTP, convivem com os fluxos acima sem mudar nenhum dos dois contratos de evento do broker (`notes.md` 39, 40, 53, 54):
+- **`GET /api/quotations/usd-brl`** (`catalog-api`): cotação USD→BRL da Frankfurter, com a ExchangeRate-API como alternativa, em cache de uma hora. Só o frontend converte, e só para exibir.
+- **`GET /api/payments/checkout/{orderId}`** (`payments-api`): visão restrita do pagamento para o dono do pedido (outro usuário recebe `404`), com o QR code e o código copia-e-cola quando um gateway PIX real os gerou.
+- **`GET /api/orders/{id}/stream`** (`orders-api`): Server-Sent Events com a transição `Pending → Paid | Failed`, sem polling. O frontend lê o fluxo com `fetch` (o `EventSource` não envia cabeçalhos). O canal é em memória por pod, o que exige uma única réplica do `orders-api`; escalar pediria um backplane. No Kong a rota tem o buffer de resposta desligado.
+- **`DELETE /api/library/{gameId}`** (`orders-api`): remove o jogo da biblioteca e libera uma recompra. Não reverte o pedido `Paid` nem mexe no `Payment`; não é reembolso.
 
-- **`GET /api/quotations/usd-brl`** (`catalog-api`) faz proxy de uma cotação USD→BRL ao vivo — Frankfurter primeiro, ExchangeRate-API como fallback automático, ambos sem chave, com a cotação resolvida cacheada em memória por uma hora. O frontend é o único consumidor que converte algo: o preço em BRL de um jogo só é exibido em USD quando o idioma da interface está em inglês, voltando ao BRL nativo se a cotação estiver indisponível. `Game.Price`/`Order.Price`/`Payment.Price` nunca mudam de significado — isto é só exibição, do início ao fim.
-- **`GET /api/payments/checkout/{orderId}`** (`payments-api`) é uma segunda rota, voltada ao jogador, ao lado da já existente `GET /api/payments/{orderId}` (admin-only): qualquer usuário autenticado pode chamá-la para o *próprio* pedido (posse verificada contra `Payment.UserId`; uma divergência retorna `404`), recebendo uma visão restrita (status, gateway, preço e — só quando um gateway PIX real gerou um — uma imagem de QR code e o código copia-e-cola) em vez dos payloads brutos completos da rota de admin. O `Order` em si não carrega nenhum detalhe do jogo além dos `GameId`s dos seus itens, então o frontend resolve o título de cada jogo comprado separadamente no `catalog-api`. Essa chamada agora acontece uma única vez, quando o pedido é observado pela primeira vez como `Pending` (com uma nova tentativa curta e limitada, já que a linha `Payment` é criada de forma assíncrona e pode ainda não existir), não repetidamente — veja o item de SSE abaixo para saber por que não existe mais um ciclo periódico para prender essa chamada. Com o gateway padrão `simulated` não há nada para escanear; o pedido ainda assim se resolve sozinho pelo mecanismo de atraso já existente.
-- **`GET /api/orders/{id}/stream`** (`orders-api`, Server-Sent Events) entrega a transição `Pending → Paid | Failed` para a página de status do pedido no frontend sem polling: envia o status atual do pedido imediatamente, depois mais uma atualização no momento em que o pedido sai de `Pending`, e então encerra. Sustentado por um novo singleton `IOrderStatusBroadcaster` (um canal `System.Threading.Channels` por `OrderId` em andamento), alimentado pelo `PaymentProcessedConsumer` logo depois que ele confirma uma transição para `Paid`/`Failed` — implementado com o suporte nativo do ASP.NET Core a SSE em Minimal APIs (`TypedResults.ServerSentEvents`, já disponível no target `net10.0` do serviço, sem pacote novo). O frontend não pode usar a API `EventSource` do navegador aqui, já que ela não consegue enviar um cabeçalho `Authorization` e colocar o JWT na URL vazaria para logs do servidor e para o histórico do navegador — em vez disso, um leitor feito à mão (`src/api/sse.ts`) envia a requisição via `fetch` com o mesmo cabeçalho de bearer de qualquer outra chamada e interpreta sozinho os frames `text/event-stream`. Isso só é seguro como mecanismo em memória, por pod, porque o `orders-api` roda em uma única réplica; escalá-lo horizontalmente exigiria um backplane de verdade (por exemplo, uma fila do RabbitMQ em modo fanout) em vez disso. Na Fase 2 o Ingress nginx precisou de `proxy-buffering: "off"` e de timeouts maiores (`"120"`); com o Kong (Fase 3) o mesmo efeito vem de a rota de `orders` ter o buffer de resposta desligado (`notes.md` 99) — ambos fatais para uma conexão de longa duração se ausentes. Veja `notes.md` 53.
-- **`DELETE /api/library/{gameId}`** (`orders-api`, confirmado no frontend por um modal) remove um jogo da biblioteca do usuário. Define `OrderItem.RemovedFromLibraryAtUtc` — um campo totalmente separado de `Order.Status`/`OrderItem.Status`, então o pedido subjacente continua `Paid` no registro e nenhum `Payment` é alterado; é uma decisão de visibilidade da biblioteca, não um reembolso. O mesmo campo é excluído do índice único parcial `order_items(user_id, game_id)` (`notes.md` 52), então remover um jogo libera imediatamente uma recompra a preço cheio. Veja `notes.md` 54.
+### 5.4 Revogação de JWT no logout
 
-### 5.4 Transversal: revogação de JWT no logout (um terceiro evento, fora dos dois fluxos)
+`POST /api/users/logout` publica `TokenRevokedEvent { Jti, ExpiresAtUtc }` e limpa o cookie. Todos os seis serviços consomem o evento e guardam os `jti` revogados em memória, até o token expirar naturalmente (60 minutos por padrão). Um reinício do pod esquece as revogações, mas a exposição nunca passa da vida restante do token. Cada serviço declara a própria fila (`<serviço>-token-revoked`); sem nome explícito, o MassTransit juntaria os seis consumidores numa fila só e eles dividiriam as mensagens.
 
-`POST /api/users/logout` (`users-api`) publica `TokenRevokedEvent { Jti, ExpiresAtUtc }` a partir das próprias claims do token de quem chama. Diferente dos dois fluxos acima, todos os seis serviços consomem esse evento — incluindo `catalog-api` e `platform-api`, que fora isso ficam inteiramente fora do broker (§1, §6). Os JWTs aqui são stateless, validados de forma independente por cada serviço a partir de um segredo de assinatura compartilhado (`notes.md` 19), então sem isso um token revogado continuaria autenticando até sua expiração natural (`Jwt:ExpiryMinutes`, 60 por padrão), não importa o logout. Cada serviço mantém seu próprio `ITokenRevocationStore`/`InMemoryTokenRevocationStore` — um `ConcurrentDictionary<Jti, ExpiresAtUtc>` em memória, por pod, limpo de forma oportunista na leitura em vez de por um timer em segundo plano — checado num novo hook `OnTokenValidated` adicionado ao já duplicado `AuthenticationExtensions.AddJwtAuthentication`. Por ser em memória e por pod, um reinício esquece as revogações ativas, mas a janela de exposição fica limitada ao que resta da vida útil natural do token afetado, nunca indefinida (`notes.md` 84).
+### 5.5 Avaliações de jogos
 
-Cada um dos seis serviços declara seu próprio `cfg.ReceiveEndpoint("<service>-token-revoked", ...)` explícito, a mesma convenção que os consumidores já existentes do `orders-api`/`payments-api` usam, por um motivo descoberto ao vivo durante a própria implantação dessa funcionalidade: a convenção padrão de nomeação de endpoint do MassTransit deriva o nome da fila só do tipo de consumidor/mensagem, então seis classes `TokenRevokedConsumer` com o mesmo nome, sem um nome explícito, cairiam numa única fila compartilhada e competiriam pelas mensagens em round-robin em vez de cada serviço receber sua própria cópia (`notes.md` 84).
+Diagrama: [fluxo de avaliações](../diagrams/review-flow.md).
 
-### 5.5 Avaliações de jogos (Fase 3, `notes.md` 100 e 108)
+Cada avaliação é um documento no MongoDB, único por jogo e usuário. **Salvar é síncrono; a nota do jogo é assíncrona.** Depois de salvar, apagar, moderar ou restaurar, o `catalog-api` publica `GameReviewsChangedEvent { GameId }` e o consome: recalcula a média das avaliações visíveis e grava `RatingAverage` e `RatingCount` no `Game` (Postgres), o que permite ordenar e filtrar o catálogo por nota (`sortBy=rating`, `minRating`). O evento não carrega a nota, então o consumidor é idempotente. Se uma publicação se perder, a média fica velha até a próxima mudança ou a próxima subida do serviço, que recalcula todos os jogos.
 
-Veja o diagrama: [Fluxo de avaliações](../diagrams/review-flow.md). A lista de avaliações **já traz a do próprio usuário em primeiro lugar** (a tela não usa a rota `GET .../mine`, que continua existindo), e é nela que aparecem Editar e Apagar. Cada avaliação é um documento próprio no MongoDB, ligado ao jogo (1 jogo : n avaliações). **Salvar é síncrono; a nota do jogo é assíncrona:** depois de salvar, apagar, moderar ou restaurar, o `catalog-api` publica `GameReviewsChangedEvent { GameId }` e o próprio `catalog-api` o consome, **recalculando a média a partir das avaliações visíveis no MongoDB** e gravando `RatingAverage`/`RatingCount` no `Game` (PostgreSQL), o que permite ordenar e filtrar o catálogo por nota com SQL comum (`sortBy=rating`, `minRating`). O evento não carrega a nota, então o consumidor é idempotente. Como o MongoDB fica fora do outbox do EF, uma publicação perdida deixa a média velha até a próxima mudança ou a próxima subida do serviço, cuja reconciliação inicial recalcula todos os jogos.
+Duas consultas ao salvar e ao listar usam o token do próprio usuário e falham abertas (timeout de 2 s):
 
-Duas chamadas síncronas, com o token do próprio usuário e falha aberta (timeout de 2 s): ao salvar, o `catalog-api` pergunta ao `orders-api` se existe pedido `Paid` do jogo (mesmo que ele tenha sido removido da biblioteca) e **grava a etiqueta** *comprou / não comprou*, ou "desconhecido" se não houver resposta. A etiqueta **acompanha a compra**: quando um pedido vira `Paid`, o `orders-api` publica `OrderPaidEvent { OrderId, UserId, GameIds }` (pelo outbox, junto com a mudança de status) e o `catalog-api` o consome só para virar a etiqueta da avaliação já existente do comprador para *comprou* (uma exceção deliberada e estreita à regra de o catálogo não consumir eventos de compra, `notes.md` 109); ao listar, pede ao `users-api` os **nomes mascarados** dos autores (primeiro nome e inicial do último, nunca e-mail). O admin remove a avaliação de outro com **critério de uma lista fechada e motivo obrigatório**: é uma remoção lógica, a avaliação sai da lista pública e da média, o autor vê o critério e o motivo e **não pode editá-la nem apagá-la**, e o admin pode restaurá-la.
+- o `orders-api` diz se há pedido `Paid` do jogo, e o `catalog-api` grava a etiqueta *comprou* (ou "desconhecido"); quando o pedido vira `Paid` depois, o `OrderPaidEvent` atualiza a etiqueta;
+- o `users-api` devolve nomes mascarados dos autores (primeiro nome e inicial, nunca o e-mail).
 
-## 6. RBAC e a trilha de auditoria entre serviços
+O admin remove a avaliação de outro com um critério de lista fechada e um motivo obrigatório. A remoção é lógica: sai da lista pública e da média, o autor vê o critério e o motivo e não pode editá-la nem apagá-la, e o admin pode restaurá-la.
 
-Adicionado depois do fluxo de compra principal (`notes.md` 26–30, 32), quando surgiu o requisito de que um admin precisa ver, para qualquer pedido, seu ciclo de vida completo nos três serviços que o tocam — não apenas um resumo.
+## 6. RBAC e auditoria
 
-O `users-api` semeia uma conta `Admin` na inicialização a partir de configuração vinda de um Secret (promoção exige um admin existente, então o primeiro não pode ser self-service); todo outro admin é promovido via `PUT /api/users/{id}/role`. Todo endpoint de admin é `RequireAuthorization(Roles: "Admin")` — confirmado ao vivo retornando `403` para um token não-admin e `401` sem autenticação.
+O `users-api` cria uma conta `Admin` na subida, com a senha vinda de um Secret; novos admins são promovidos por `PUT /api/users/{id}/role`. Os endpoints de admin exigem a role `Admin` (`403` para um jogador, `401` sem autenticação). O cadastro cria sempre um `Player`, e as rotas de mudança de role e de exclusão recusam o próprio usuário, para o sistema nunca ficar sem admin. O login bloqueia a conta por 15 minutos depois de 5 falhas seguidas, e a senha exige 12 ou mais caracteres com as quatro classes.
 
-**Segurança da conta.** O autocadastro sempre cria um `Player` (`notes.md` 26) — o único caminho até um `Admin` é um já existente promovendo outra pessoa — então `PUT /api/users/{id}/role` e `DELETE /api/users/{id}` recusam `id == callerId` de cara, fechando a única forma de o sistema ficar sem nenhum admin. Mudanças de role agora também publicam `RoleChangedEvent { UserId, OldRole, NewRole, ChangedByUserId }`, persistido no mesmo log de auditoria `UserEvent` que o `UserCreatedEvent` já usa, então aparece em `/admin/events` (acima) sem nenhum código novo no admin. Separadamente, `POST /api/users/login` bloqueia uma conta por 15 minutos depois de 5 tentativas de login seguidas com falha (rastreadas como `FailedLoginAttempts`/`LockedUntilUtc` no próprio `User`, zeradas num login bem-sucedido) — por conta, não por IP. A regra de `Password` do cadastro agora exige 12+ caracteres cobrindo as quatro classes de caractere (maiúscula/minúscula/dígito/especial) mais a rejeição de uma pequena lista de senhas fracas comuns, substituindo uma regra anterior de só 8 caracteres. Veja `notes.md` 83, 84.
+A visão de auditoria é composta na tela de admin; nenhuma consulta junta schemas.
 
-A visão de auditoria é **composta na camada de visualização, nunca unida na camada de banco de dados** — consultas entre schemas continuam recusadas. Quatro endpoints independentes, admin-only, cada um retornando o dado do seu próprio serviço com o payload *real* trocado, não um resumo:
+- **Por pedido:** quatro endpoints de admin, um por serviço, cada um com o dado real do próprio serviço. Diagrama: [trilha de auditoria](../diagrams/audit-trail.md).
+- **De todo o sistema:** a página `/admin/events` filtra por origem, tipo, categoria e data, também a partir de endpoints "listar tudo" de cada serviço. Diagrama: [eventos do sistema](../diagrams/system-events.md). Só o `users-api` precisou de uma tabela nova (`UserEvent`).
 
-Veja o diagrama: [Trilha de auditoria por pedido (Fase 3)](../diagrams/audit-trail.md). Na Fase 3 cada notificação traz o **`source`** (`local` ou `lambda`), mostrado como selo na tela de admin. A versão da Fase 2 está em [`../phase-2/diagrams/audit-trail.md`](../phase-2/diagrams/audit-trail.md).
+A `UserProjection` existe porque o `PaymentProcessedEvent` traz só um `UserId` e o envio precisa do e-mail. Cada notificação guarda o `source`, e as telas mostram um selo e um filtro "Processado por".
 
-A única peça arquitetural nova exigida por isso: o `UserProjection` (no Postgres do `notifications-api` em `local`, no DynamoDB da Lambda em `lambda`), um read-model mantido atualizado a partir do `UserCreatedEvent`, porque o contrato fixo do `PaymentProcessedEvent` carrega apenas um `UserId`, e este serviço precisa de um endereço de e-mail para de fato enviar (`notes.md` 30).
+## 7. Qualidade
 
-**Eventos de todo o sistema, não só de um pedido (`notes.md` 43).** A visão por pedido acima responde "o que aconteceu com este pedido" — ela não responde "mostre todo `UserCreatedEvent` já publicado". Uma segunda página de admin, `/admin/events`, faz isso: filtrável por origem, tipo, categoria e intervalo de datas, composta da mesma forma a partir de quatro endpoints *diferentes* de admin "listar tudo":
-
-Veja o diagrama: [Eventos de todo o sistema (Fase 3)](../diagrams/system-events.md), com o filtro "Processado por". A versão da Fase 2 está em [`../phase-2/diagrams/system-events.md`](../phase-2/diagrams/system-events.md).
-
-Só o `users-api` precisou de uma tabela nova (`UserEvent`) — era o único serviço sem nenhum registro de que o `UserCreatedEvent` havia sido publicado. `orders-api`, `payments-api` e `notifications-api` já tinham uma tabela com tudo o que era necessário (`OrderEvent`, `Payment` e `Notification`, respectivamente; na Fase 3 a das notificações pode estar no Postgres, no DynamoDB ou nos dois); cada um só ganhou uma nova consulta paginada e sem escopo por pedido sobre dados que já persistia. O `catalog-api` está ausente dos dois diagramas — ele não publica nem consome nenhum evento do qual esses diagramas tratem (ele consome o `TokenRevokedEvent`, transversal e sem relação com isso — §5.4).
-
-## 7. Qualidade: testes, tratamento de erros e observabilidade
-
-- **Suítes de teste de backend** — duas camadas: unitárias na camada de serviço com repositório mockado, e de integração contra **Postgres, MongoDB, DynamoDB Local e ElasticMQ reais** com o host de cada serviço de pé (só o RabbitMQ é substituído, pelo harness em memória do MassTransit; o broker real é coberto pelo `smoke.sh`). A cobertura de linhas é de 85,0% (`notes.md` 113). As unitárias do `orders-api`, por exemplo, cresceram com a migração para pedidos com múltiplos itens: a fatia do `orders-api` cresceu com a migração para pedidos com múltiplos itens: cobertura para registrar um pedido com vários jogos, o caminho de rejeição do pedido inteiro por qualquer conflito, o comportamento do `OrderStatusBroadcaster` por trás do endpoint de SSE (`notes.md` 51, 53), e a remoção definitiva de `RemoveFromLibrary` mais seu caminho na camada de serviço `OrderService.RemoveFromLibraryAsync` (`notes.md` 54). A regra determinística de preço do `payments-api` é testada exatamente no limite de `999.00`; o mapeamento de vocabulário do `AbacatePayGateway`/`MercadoPagoGateway` e a extração dos campos do QR code PIX, o comportamento de fallback do `PaymentGatewayChain`, a lógica de backoff/timeout do `PaymentStatusPollingWorker` e o fallback/cache do `QuotationService` do `catalog-api` também têm cobertura (HTTP via um `HttpMessageHandler` falso, nenhuma chamada real ao sandbox — veja `notes.md` 38, 39). Veja [`../test-coverage/TEST_COVERAGE.md`](../test-coverage/TEST_COVERAGE.md) para a contagem real de testes e a cobertura de linhas medida por serviço — mantida em um único lugar em vez de repetida (e potencialmente desatualizada) aqui também.
-- **Tratamento global de exceções**: um `GlobalExceptionHandler` idêntico (copiado por serviço) captura qualquer coisa não tratada, registra tudo no lado do servidor e retorna um `ProblemDetails` genérico com um trace id — nunca um stack trace para o cliente.
-- **Logging estruturado**: cada serviço emite uma linha de log JSON por requisição (Serilog + `CompactJsonFormatter`), e toda publicação/consumo registra `{OrderId}` (ou `{UserId}` no cadastro) como propriedade nomeada — confirmado ao vivo que um único `OrderId` rastreia uma compra pelos logs de `orders-api`, `payments-api` e `notifications-api`.
-- **Métricas (Fase 3, `notes.md` 101)**: `users-api` e `catalog-api` expõem `/metrics` no formato Prometheus (o gateway **não** o expõe); o Prometheus raspa os dois e o Grafana mostra, em `/grafana`, um dashboard provisionado com taxa de requisições, percentis de latência e taxa de erros 5xx.
-- **Padrão Result**: toda falha esperada (não encontrado, conflito, não autorizado, validação) é um `Result`/`Result<T>`, mapeado para um status HTTP pela extensão compartilhada `ToHttpResult()` — nunca uma exceção para um caso que o chamador deveria razoavelmente esperar.
+- **Testes.** Unitários na camada de serviço e de integração contra Postgres, MongoDB, DynamoDB Local e ElasticMQ reais, com o host de cada serviço de pé (Testcontainers e `WebApplicationFactory`). Só o RabbitMQ é trocado, pelo harness em memória do MassTransit; o broker real é coberto pelo `scripts/smoke.sh`. Números e como rodar: [`TEST_COVERAGE.md`](../test-coverage/TEST_COVERAGE.md).
+- **Erros.** Um `GlobalExceptionHandler` registra a exceção no servidor e devolve um `ProblemDetails` com o trace id, nunca um stack trace. Falhas esperadas (não encontrado, conflito, validação) são `Result`, mapeado para HTTP por `ToHttpResult()`.
+- **Logs.** Uma linha JSON por requisição (Serilog); cada publicação e consumo registra `{OrderId}` (ou `{UserId}`), então um id percorre os logs de três serviços.
+- **Métricas.** `users-api` e `catalog-api` expõem `/metrics` (o gateway não o expõe). O Prometheus raspa os dois e o Grafana mostra, em `/grafana`, taxa de requisições, percentis de latência e taxa de erros 5xx.
 
 ## 8. Implantação
 
-- **Helm**: um subchart por repositório (`Chart.yaml`, `values.yaml`, `templates/`), `orchestration` como o chart guarda-chuva dependendo de todos os oito subcharts (`notes.md` 20). O subchart do `platform-api` é o único cujos templates incluem RBAC (`ServiceAccount`/`Role`/`RoleBinding`) em vez de um Secret de conexão de banco — um `Role` namespaced restrito a `get`/`list`/`watch` sobre `pods`, nunca um `ClusterRole` (`notes.md` 75).
-- **Onde roda** (`notes.md` 103): o chart não depende mais do `kind`. `kong.expose.mode` escolhe como o gateway é alcançado — `hostPort` (o `kind`, com `extraPortMappings` e o label `ingress-ready`), `loadBalancer`, `nodePort` (k3s e minikube) ou `clusterIP` (`port-forward`). O **k3s** foi o caminho verificado nesta máquina (com `global.appArmorUnconfined=true` quando o AppArmor empilhado impede um processo de sinalizar outro, e com o Cloudflare WARP desconectado, que rouba a rota para a rede dos pods); o **Docker Compose** roda o sistema sem Kubernetes. O `kind` falha de forma intermitente na máquina de desenvolvimento, sem causa identificada: veja [`../technical-assessment/KIND_STARTUP_FAILURE.md`](../technical-assessment/KIND_STARTUP_FAILURE.md).
-- **Roteamento do gateway** (Kong, uma única URL base):
+### Onde roda
 
-  | Caminho | Serviço |
-  |---|---|
-  | `/api/users/*` | `users-api` |
-  | `/api/catalog/*`, `/api/quotations/*` | `catalog-api` (`notes.md` 76 — renomeado de `/api/games`) |
-  | `/api/orders/*`, `/api/library` | `orders-api`; `/api/orders/{id}/stream` é o endpoint de Server-Sent Events por trás da UI de status de pedido ao vivo (`notes.md` 53); `DELETE /api/library/{gameId}` remove um jogo da biblioteca do usuário e libera a recompra, sem reverter o pedido `Paid` subjacente (`notes.md` 54) |
-  | `/api/payments/{orderId}`, `/api/payments/admin` | `payments-api`, admin-only; `/api/payments/checkout/{orderId}` é uma rota separada, voltada ao jogador e com verificação de posse, no mesmo prefixo (`notes.md` 40); `/api/payments/webhooks/{provider}` está construído e conectado, mas inativo — esta topologia local confirma cobranças de gateway real por polling, não por webhook; veja `notes.md` 38 |
-  | `/api/notifications/*` | `notifications-api` (admin-only); a resposta traz o `source` de cada notificação |
-  | `/api/platform/*` | `platform-api` (admin-only, `GET /api/platform/admin/pods`) — o único serviço apoiado em RBAC de cluster em vez de Postgres (`notes.md` 75) |
-  | `/grafana` | Grafana (sem JWT; o Prometheus não é exposto) |
-  | `/*` | `frontend` |
+O chart não depende de um cluster específico. `kong.expose.mode` escolhe como o gateway é alcançado: `hostPort` (kind), `loadBalancer`, `nodePort` (k3s, minikube) ou `clusterIP` (`port-forward`). O Docker Compose roda o sistema sem Kubernetes. Cada serviço também tem um `docker-compose.yml` próprio. Receitas por ambiente: [`GETTING_STARTED.md`](../getting-started/GETTING_STARTED.md).
 
-- **Anotações do Ingress (histórico — substituído pelo Kong, `notes.md` 99; o recurso Ingress não existe mais)**: o único recurso Ingress não tinha nenhuma até o endpoint de SSE precisar delas — `nginx.ingress.kubernetes.io/proxy-buffering: "off"` e `proxy-read-timeout`/`proxy-send-timeout: "120"`, já que o buffering e o timeout padrão de 60s do nginx quebrariam uma conexão de longa duração em `/api/orders/{id}/stream`. Elas se aplicam a todo o sistema (um único Ingress para todas as rotas), mas são inofensivas para o tráfego comum de requisição/resposta (`notes.md` 53).
-- **Auditoria de secrets**: `helm template | grep -iE "password\|secret\|apikey"` só expõe valores literais dentro dos próprios recursos `Secret` — toda env var de `Deployment` que referencia um deles usa `secretKeyRef`, confirmado em todos os sete charts. Esses recursos `Secret` continuam sendo alimentados por valores em texto plano commitados no `orchestration/values.yaml` (a chave de assinatura JWT, toda senha de Postgres/RabbitMQ, as senhas semeadas de Admin/Player) — revisado diretamente e mantido como uma escolha deliberada para este projeto acadêmico, não um descuido: um `helm install` funcional sem configuração alguma, com credenciais conhecidas e documentadas, vale mais aqui do que a rotação de secrets para um cluster local, sem produção, que ninguém mais alcança (`notes.md` 93).
-- **Segmentação de rede**: o CNI padrão do `kind` (`kindnet`) não aplica `NetworkPolicy` nenhuma — confirmado via pesquisa antes de confiar nisso — então no `kind` o cluster sobe com ele desativado e o Calico instalado no lugar (`networking.disableDefaultCNI` no `orchestration/kind/cluster-config.yaml`); o k3s aplica as políticas por conta própria, o que foi confirmado com um teste de controle negativo. **Doze** recursos `NetworkPolicy` (`orchestration/templates/network-policy.yaml`, eram quatro na Fase 2) aplicam uma base de negação por padrão para o ingress do namespace e liberações explícitas batendo com as setas do [diagrama de topologia dos serviços](../diagrams/service-topology.md): `default-deny-ingress`, `allow-public-to-kong`, `allow-kong-to-apps` e `allow-kong-to-grafana`, `allow-orders-to-catalog`, `allow-catalog-to-orders-and-users` (o `catalog-api` consulta o `orders-api` e o `users-api` nas avaliações), `allow-postgres`, `allow-rabbitmq`, `allow-mongo`, `allow-redis`, `allow-prometheus-scrape` e `allow-grafana-to-prometheus`.
-- **Limites de recursos**: cada uma das 9 cargas de trabalho (7 pods de aplicação, Postgres, RabbitMQ) agora declara `requests`/`limits` de CPU/memória — valores modestos, dimensionados para um nó `kind` local, não testados sob carga.
-- **Remoção de capabilities**: os 7 containers de aplicação, e seus init containers `wait-for-postgres`, rodam com toda capability do Linux removida (`capabilities.drop: ["ALL"]`), ao lado do já existente `allowPrivilegeEscalation: false`. `postgres`/`rabbitmq` deliberadamente não recebem isso — as duas imagens oficiais têm seus próprios entrypoints que precisam de configuração em nível de root (`chown`, `su-exec`) antes de rebaixar para um usuário sem privilégios internamente, confirmado ao vivo pela falha de inicialização que resultou de remover isso (`repos/documentation/discovers/DISCOVERIES.md` 17).
-- **Cabeçalhos de segurança do frontend**: o `frontend/nginx.conf` serve um `Content-Security-Policy` de verdade — restrito a exatamente o que a SPA carrega (o script/iframe de login do Google em `accounts.google.com`, a chamada de comparação da página de Saúde do Sistema a `api.github.com`, capas externas de jogos do catálogo, a imagem `data:` do QR code PIX) — além de `X-Content-Type-Options`, `X-Frame-Options: DENY` e `Referrer-Policy`.
-- **Dois ambientes de execução** (`notes.md` 24): todo repositório de backend também carrega seu próprio `docker-compose.yml`, subindo apenas aquele serviço mais a infraestrutura que ele sozinho precisa, tornando-o desenvolvível de forma independente, sem o cluster.
-- **CI/CD**: cada repositório de código carrega seu próprio `.github/workflows/ci.yml`, adaptado do formato de dois jobs do [`base-project/.github/workflows/ci-cd.yml`](https://github.com/KainanGuerra/fiap-games/blob/main/.github/workflows/ci-cd.yml): `build-and-test` (restore/build/test para os repositórios .NET, install/lint/build para o frontend) roda em todo push e PR; `docker-build-and-push` roda apenas em push para `main`, depois que o primeiro job passa, publicando no GHCR. Nenhum deles rodou durante a construção em si — a raiz deste workspace nunca foi inicializada com `git init` durante essa fase, deliberadamente. Desde então, todos os oito repositórios em execução foram publicados individualmente no GitHub sob uma organização dedicada, `tc2-fiap` (`notes.md` 47). Cada um veio inicialmente com o branch padrão `master` (padrão local do `git init`), enquanto esse gatilho é restrito ao `main` — então o CI nunca disparou silenciosamente em nenhum deles; o branch padrão de cada repositório foi renomeado para `main` logo depois, especificamente para corrigir isso (`notes.md` 48), e o CI agora roda a cada push. O `documentation` (este repositório) foi publicado mais tarde ainda, direto em `main`, mas não carrega workflow de CI próprio (`notes.md` 49). Na Fase 3 o CI do `notifications-function` ganhou um job `deploy` que redeploya a stack da Lambda (`sam deploy`) a cada push na `main`, com chaves guardadas em segredos do GitHub; sem os segredos o job é pulado (`notes.md` 105).
+### Quem processa as notificações
 
-## 9. Evolução da Fase 2 para a Fase 3
+Uma configuração decide: `global.notifications.processor` no Helm, `NOTIFICATIONS_PROCESSOR` no Compose. Diagrama: [modos de notificação](../diagrams/notification-modes.md).
 
-As seções acima descrevem o sistema como ele está hoje. Este resumo diz **o que a Fase 3 acrescentou ou mudou**; o desenho da diferença exata, com o que é novo, o que mudou e o que saiu, está em [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md), e a documentação da Fase 2, como era, está congelada em [`../phase-2/`](../phase-2/README.md).
+| Valor | Quem processa | Onde guarda | `source` |
+|---|---|---|---|
+| `local` (padrão) | `notifications-api` | PostgreSQL | `local` |
+| `lambda` | `notifications-function`, via `sqs-bridge` e SQS | DynamoDB | `lambda` |
+| `both` | os dois; cada evento gera duas notificações | os dois | uma de cada |
 
-**Verificado** (`notes.md` 103, 104, 106): o sistema inteiro roda em um cluster **k3s** de verdade, com um teste de fumaça de ponta a ponta (`orchestration/scripts/smoke.sh`) passando 21/21, incluindo uma compra pelo RabbitMQ, e com as NetworkPolicies aplicadas; o caminho das notificações foi verificado nos três modos (23/23 em `local`, 23/23 em `lambda` contra a Lambda e o DynamoDB reais em us-east-2, 25/25 em `both`). O `kind` funcionou numa janela e falha de forma intermitente na máquina do desenvolvedor (`technical-assessment/KIND_STARTUP_FAILURE`). As avaliações de jogos (`notes.md` 108) foram verificadas depois com o teste de fumaça completo, 44/44 em `lambda` (etiqueta de compra, nomes, média por evento, ordenação e filtro por nota, moderação), com o `catalog-api`, o `orders-api`, o `users-api` e o `frontend` construídos localmente. A fase 3 de segurança (`notes.md` 110, 111) foi verificada depois, no mesmo k3s com o banco recriado: `smoke.sh` 50/50 (com `local`) e `orchestration/scripts/security-test.sh` com 83 verificações ok e 0 achados. Ainda **não** verificados: as telas no navegador (incluindo o login por cookie), o TLS do gateway rodando, o custo real na AWS, uma mensagem caindo na fila de mensagens mortas, e-mail por um provedor real e o minikube.
+No modo `lambda` (e em `both`) a fila e o DynamoDB podem estar na AWS ou rodar no próprio ambiente:
 
-- **API Gateway (Kong, `notes.md` 99).** O Kong em modo sem banco substituiu o nginx-ingress como único ponto de entrada de todas as rotas. Ele valida o JWT (RS256, só com a chave pública; lê o token do cookie `fiap_session` ou do cabeçalho) em toda rota `/api/*`, exceto as públicas (`/api/users/{config,register,login}`, `/api/payments/webhooks`); os serviços ainda validam os tokens por conta própria. A configuração é um arquivo declarativo em `orchestration/templates/kong/`. Limite de requisições por IP e um id de correlação valem globalmente.
-- **Notificações: local, Lambda ou os dois (`notes.md` 102, 106).** Na Fase 3 o processamento das notificações saiu do cluster para a **`notifications-function`**, uma AWS Lambda acionada por SQS (repositório próprio, AWS SAM), com um pequeno **`sqs-bridge`** levando `UserCreatedEvent` e `PaymentProcessedEvent` do RabbitMQ à SQS, e o resultado gravado no **DynamoDB**. Depois, o fluxo local voltou: **uma única configuração, `global.notifications.processor` (`local` padrão, `lambda`, `both`)**, escolhe quem processa, e toda notificação carrega um `source` (`local` / `lambda`) que as telas do admin mostram como selo e filtro. Um `helm install` simples continua sem exigir conta na nuvem. Veja [`../diagrams/notification-modes.md`](../diagrams/notification-modes.md).
-- **Observabilidade, opção A (`notes.md` 101).** Prometheus e Grafana por manifestos, com dashboard provisionado em `/grafana`.
-- **MongoDB (`notes.md` 100, 108).** As avaliações de jogos do `catalog-api`, o único conjunto de dados sem schema e não transacional; os serviços transacionais continuam no Postgres (`notes.md` 13). Na Fase 3 elas ganharam tela no frontend, a nota derivada no jogo, a etiqueta de compra e a moderação (§5.5).
-- **Redis (`notes.md` 100).** Um cache distribuído para o `catalog-api` (listagem, jogos individuais, cotação USD/BRL, resumos de avaliações), tolerante a falhas.
-- **Onde roda (`notes.md` 103).** Qualquer Kubernetes (k3s verificado) ou Docker Compose, não só o `kind`.
+| Opção | Como ligar | O que sobe |
+|---|---|---|
+| AWS local | Helm: `--set global.notifications.processor=lambda --set global.aws.local.enabled=true`. Compose: `make local-aws` | ElasticMQ (SQS), DynamoDB Local e o runner `notifications-function-local`, além do `sqs-bridge` |
+| AWS real (us-east-2) | Helm: `global.aws.queueUrl`, `global.aws.notificationsTable`, `global.aws.region`, `aws.bridge.*` e `aws.reader.*`. Compose: perfil `aws` com `SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE` e as chaves | o `sqs-bridge`; a função, a fila e a tabela estão na AWS (passo a passo em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md)) |
 
-Pods: **14** por padrão (`local`, o `notifications-api` incluso); **15** com `lambda` ou `both` (acrescenta o `sqs-bridge`). Na Fase 2 eram 9.
+O runner executa o mesmo código da `Function`. Ele faz long poll na fila, entrega até 10 mensagens por vez como um `SQSEvent` e apaga as que a função tratou com sucesso. As que falham voltam à fila depois do tempo de visibilidade, e depois de 5 recebimentos a política de redrive as move para a fila de mensagens mortas (`fiap-notifications-dlq`). Ao subir, o runner cria a fila, a DLQ e as duas tabelas (`fiap-notifications` e `fiap-user-projections`) com o mesmo esquema do `template.yaml`. Variáveis do runner:
+
+| Variável | Para quê |
+|---|---|
+| `SQS_ENDPOINT`, `DYNAMODB_ENDPOINT` | endereços do ElasticMQ e do DynamoDB Local (obrigatórias) |
+| `NOTIFICATIONS_TABLE`, `USER_PROJECTIONS_TABLE` | nomes das tabelas |
+| `SQS_QUEUE_NAME`, `SQS_DLQ_NAME` | nomes das filas (padrão `fiap-notifications` e `fiap-notifications-dlq`) |
+| `SQS_VISIBILITY_TIMEOUT` | segundos até uma mensagem com falha voltar (padrão 10) |
+| `EMAIL_PROVIDER` | `console` (padrão) ou `resend` |
+
+Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam credenciais fictícias. Misturar o modo local com `global.aws.queueUrl` ou `aws.*` reais faz o chart recusar a instalação.
+
+### Pods
+
+| Configuração | Pods |
+|---|---|
+| `local` | 14: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, Kong, os seis serviços e o frontend |
+| `lambda` ou `both` na AWS real | 15 (acrescenta o `sqs-bridge`) |
+| `lambda` ou `both` com AWS local | 18 (acrescenta `sqs-bridge`, ElasticMQ, DynamoDB Local e o runner) |
+
+### Roteamento do gateway
+
+| Caminho | Destino |
+|---|---|
+| `/api/users/*` | `users-api` (login, cadastro e config são públicos) |
+| `/api/catalog/*`, `/api/quotations/*` | `catalog-api` |
+| `/api/orders/*`, `/api/library` | `orders-api` (`/api/orders/{id}/stream` é o SSE) |
+| `/api/payments/*` | `payments-api` (admin; `/checkout/{orderId}` é do jogador; `/webhooks/{provider}` é público) |
+| `/api/notifications/*` | `notifications-api` (admin; cada item traz o `source`) |
+| `/api/platform/*` | `platform-api` (admin; único serviço com RBAC de cluster) |
+| `/grafana` | Grafana, sem JWT (o Prometheus não é exposto) |
+| `/*` | `frontend` |
+
+O `platform-api` tem um `Role` com `get`, `list` e `watch` em `pods`, restrito ao namespace.
+
+### Segurança
+
+- **Segredos.** Nenhum segredo vai para o repositório. `scripts/gen-secrets.sh` gera senhas aleatórias e o par de chaves RSA em `secrets.local.yaml` (Helm) ou `compose/.env` (Compose), ambos ignorados pelo git, e o chart recusa a instalação enquanto faltar algum (`templates/validate.yaml` lista o que falta). Toda variável de ambiente sensível usa `secretKeyRef`.
+- **TLS** no Kong é opcional (`kong.tls.enabled`); ligado, o cookie ganha `Secure` e as respostas trazem HSTS.
+- **Rede.** O k3s aplica `NetworkPolicy` por conta própria. No kind o CNI padrão ignora as políticas, então o cluster sobe sem ele e com o Calico. São 12 políticas de entrada (negação por padrão no namespace, mais liberações que reproduzem as setas da topologia) e 2 de saída: os serviços falam só com DNS, com os pods do namespace nas portas que usam e com a internet na porta 443, sem faixas privadas. No modo AWS local entram mais duas, para o ElasticMQ e o DynamoDB Local.
+- **Contêineres.** Os contêineres de aplicação rodam sem capabilities (`drop: ["ALL"]`), sem escalada de privilégio e como usuário não root. Postgres e RabbitMQ ficam de fora, porque suas imagens oficiais precisam de root na partida. Todas as cargas declaram `requests` e `limits`.
+- **Frontend.** O `nginx.conf` serve `Content-Security-Policy` restrita ao que a SPA carrega, além de `X-Content-Type-Options`, `X-Frame-Options: DENY` e `Referrer-Policy`.
+- Relatório completo: [`SECURITY_REPORT.md`](../security/SECURITY_REPORT.md).
+
+### CI/CD
+
+Cada repositório tem um `.github/workflows/ci.yml` com `build-and-test` (com cobertura e um piso de 40% de linhas), `dependency-audit` (falha com pacote NuGet vulnerável) e, em push na `main`, a construção e a publicação da imagem no GHCR, depois de um scan de vulnerabilidades. O `notifications-function` também publica a imagem do runner local e redeploya a stack da Lambda com `sam deploy`; sem as chaves AWS nos segredos do GitHub, esse passo é pulado.
+
+## 9. O que mudou da Fase 2 para a Fase 3
+
+A Fase 2 entregou os microsserviços com nginx-ingress, Postgres, RabbitMQ e notificações processadas dentro do cluster (9 pods, só em kind). A Fase 3 acrescentou o que segue; o desenho da diferença está em [`evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md).
+
+| Item | Fase 2 | Fase 3 | Por quê |
+|---|---|---|---|
+| Ponto de entrada | nginx-ingress, só roteia | **Kong** valida o JWT RS256 com a chave pública, limita a taxa e põe um id de correlação | uma porta só, com a autenticação aplicada antes de qualquer serviço |
+| Notificações | o `notifications-api` consome o evento, envia e grava no Postgres | **função serverless**: `sqs-bridge` (RabbitMQ → SQS), função acionada pela fila, DynamoDB; o `notifications-api` só lê. Um parâmetro escolhe entre `local`, `lambda` e `both` | tirar um contêiner sempre ligado do caminho e mostrar o gatilho por fila |
+| Onde roda a parte serverless | não existia | AWS real ou local (ElasticMQ, DynamoDB Local, runner) | rodar o fluxo inteiro sem conta na nuvem |
+| Persistência | só PostgreSQL | PostgreSQL **mais MongoDB** (avaliações) | avaliações são dado flexível e não transacional |
+| Cache | nenhum | **Redis** no `catalog-api`, tolerante a falhas | reduzir leituras no banco |
+| Avaliações | não existiam | estrelas, comentário, nota por evento, ordenar e filtrar por nota, etiqueta *comprou*, moderação | funcionalidade que usa o MongoDB de ponta a ponta |
+| Observabilidade | logs | **Prometheus e Grafana**, `/metrics` em `users-api` e `catalog-api`, dashboard provisionado | latência, volume e erros em tempo real |
+| Segredos | valores de exemplo no repositório | nenhum segredo no repositório; geração local e instalação que recusa o que falta | não publicar credenciais |
+| Sessão e JWT | HS256 com segredo compartilhado, token no navegador | **RS256** (só o `users-api` assina) e sessão em cookie `HttpOnly; SameSite=Strict` com proteção contra CSRF; TLS opcional | um serviço comprometido não forja tokens, e um script injetado não lê o token |
+| Rede | 4 políticas | 12 de entrada e 2 de saída | os novos serviços e o controle de para onde cada pod pode ir |
+| Testes | unitários com repositório mockado | + integração com Postgres, MongoDB, DynamoDB Local e ElasticMQ reais, e o `smoke.sh` de ponta a ponta | provar constraints, índices e consultas contra os bancos de verdade |
+| Painel de saúde | não existia | **`platform-api`** lista pods pela API do Kubernetes (RBAC restrito) | o admin ver o estado do sistema |
+| Onde roda | só kind | qualquer Kubernetes (k3s verificado) ou Docker Compose | o kind é instável em algumas máquinas |

@@ -1,98 +1,71 @@
-> **Fase 3 (atual).** A documentação narrativa nova (a partir da Fase 3) é **só em português**; a da **Fase 2**, como era, está congelada em [`phase-2/`](phase-2/README.md).
-
 # FIAP Games
 
-Um monólito modular em .NET, rearquitetado como um sistema distribuído: seis serviços de backend, um frontend em React e um chart Helm de orquestração, rodando em Kubernetes local com mensageria orientada a eventos.
+Plataforma de venda de jogos digitais, construída como um sistema distribuído: seis serviços de backend em .NET, um frontend em React e um chart Helm que sobe tudo em Kubernetes local (ou em Docker Compose). Os serviços conversam por eventos (RabbitMQ) e entram pelo navegador através de um único gateway Kong.
 
-Este repositório — `documentation` — reúne a especificação, o registro de decisões e a documentação narrativa do projeto. Ele é lido no GitHub, não clonado: diferente dos dez repositórios abaixo, ele nunca é clonado como irmão para rodar nada, já que nada na execução do sistema precisa dele em disco (`notes.md` 50).
+Este repositório, `documentation`, guarda a especificação, o registro de decisões e os guias. O código vive em outros dez repositórios sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap).
 
-## Por onde começar
+## Subir o sistema
 
-- **Quer rodar o sistema?** [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) — pré-requisitos, subida do cluster, verificação, um passo a passo completo de compra pela linha de comando e no navegador.
-- **Quer ver o que mudou da Fase 2 para a Fase 3?** [`diagrams/evolution-phase-2-to-3.md`](diagrams/evolution-phase-2-to-3.md) — um único diagrama com o que é novo (verde), o que mudou (âmbar) e o que saiu (vermelho), e a documentação da Fase 2 como era em [`phase-2/`](phase-2/README.md).
-- **Quer entender o sistema primeiro?** [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) — como foi efetivamente construído, fluxos de eventos, detalhamento por serviço, implantação — não precisa de nenhum cluster rodando pra ler.
+Com Docker, `kubectl` e Helm, e os repositórios clonados lado a lado (o [guia](getting-started/GETTING_STARTED.md) tem o passo a passo):
 
-## O sistema distribuído
+```bash
+cd orchestration
+scripts/gen-secrets.sh                       # senhas e chaves aleatórias, fora do git
+helm dependency update
+helm install fiap-games . -f secrets.local.yaml
+scripts/smoke.sh http://localhost            # verificação ponta a ponta
+```
 
-Dez repositórios independentes sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap), cada um clonado como irmão lado a lado dos *outros nove* — nunca deste repositório. Cada um tem seu próprio `README.md` bilíngue.
+Sem Kubernetes: `cd orchestration/compose && make up`.
+
+As notificações têm três formas de rodar, escolhidas por configuração:
+
+| Modo | Quem processa | Configuração |
+|---|---|---|
+| `local` (padrão) | o `notifications-api`, gravando no Postgres | nenhuma |
+| `lambda`, AWS local | a função `notifications-function` rodando num runner, com SQS (ElasticMQ) e DynamoDB Local | Helm: `--set global.notifications.processor=lambda --set global.aws.local.enabled=true`. Compose: `make local-aws` |
+| `lambda`, AWS | a AWS Lambda, alimentada por SQS, gravando no DynamoDB (us-east-2) | fila, tabela e chaves de acesso, em [`AWS_DEPLOY_WALKTHROUGH.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) |
+
+`both` liga o `local` e o `lambda` ao mesmo tempo, e cada evento gera duas notificações. Toda notificação traz um campo `source` (`local` ou `lambda`) que a tela de admin mostra.
+
+## Onde ler
+
+| Para | Leia |
+|---|---|
+| Rodar, verificar e fazer uma compra | [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) |
+| Entender o que o sistema faz | [`OVERVIEW.md`](context/OVERVIEW.md) |
+| Ver como é construído e o que mudou da Fase 2 para a Fase 3 | [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) e [`evolution-phase-2-to-3.md`](diagrams/evolution-phase-2-to-3.md) |
+| Ver os diagramas (topologia, fluxos de compra, cadastro e avaliações, notificações) | [`diagrams/`](diagrams/) |
+| Saber por que uma decisão foi tomada | [`notes.md`](spec/notes.md) (registro de decisões, em inglês) |
+| Ler a especificação e os critérios de aceitação | [`instructions.md`](spec/instructions.md) e [`bdd.md`](spec/bdd.md) (em inglês) |
+| Conferir cobertura de testes | [`TEST_COVERAGE.md`](test-coverage/TEST_COVERAGE.md) |
+| Ler a revisão de segurança | [`SECURITY_REPORT.md`](security/SECURITY_REPORT.md) |
+| Reimplantar um serviço e confirmar que a mudança chegou | [`DEPLOY_VERIFICATION.md`](technical-assessment/DEPLOY_VERIFICATION.md) |
+| Implantar as notificações na AWS | [`AWS_DEPLOY_WALKTHROUGH.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) |
+| Diagnosticar o `kind` que não sobe | [`KIND_STARTUP_FAILURE.md`](technical-assessment/KIND_STARTUP_FAILURE.md) |
+| Ver conceitos e armadilhas encontrados na construção | [`DISCOVERIES.md`](discovers/DISCOVERIES.md) |
+| Ver o que vem depois | [`next-phase.md`](next-phase/next-phase.md) |
+| Ver como as funcionalidades de terceiros foram integradas | [`features/`](features/) |
+
+## Repositórios
 
 | Repositório | Responsabilidade |
 |---|---|
-| [`users-api`](https://github.com/tc2-fiap/users-api) | Cadastro, login, login com Google, emissão de JWT, papéis (Player/Admin) |
-| [`catalog-api`](https://github.com/tc2-fiap/catalog-api) | O catálogo de jogos — apenas dado de referência de produto, fora do fluxo de eventos de compra |
-| [`orders-api`](https://github.com/tc2-fiap/orders-api) | O agregado `Order`, o ciclo de vida da compra, a biblioteca, o log de auditoria por pedido |
-| [`payments-api`](https://github.com/tc2-fiap/payments-api) | A abstração do gateway de pagamento (gateway simulado determinístico por padrão), registros de pagamento persistidos |
-| [`notifications-api`](https://github.com/tc2-fiap/notifications-api) | As notificações e a visão administrativa delas: **processa localmente** (`local`, o padrão, gravando no Postgres) e/ou **lê o DynamoDB** (`lambda`), conforme `global.notifications.processor`; cada notificação traz o `source` de quem a processou (`notes.md` 102, 106) |
-| [`notifications-function`](https://github.com/tc2-fiap/notifications-function) | A AWS Lambda (AWS SAM) que trata os e-mails de boas-vindas e de compra, acionada por SQS, registrando cada resultado no DynamoDB; **implantada em us-east-2 e verificada ponta a ponta**, com o CI redeployando-a a cada push na `main` (`notes.md` 104, 105) |
-| [`sqs-bridge`](https://github.com/tc2-fiap/sqs-bridge) | Encaminha dois eventos do RabbitMQ para a fila SQS — o lado do cluster da Lambda |
-| [`platform-api`](https://github.com/tc2-fiap/platform-api) | Introspecção de pods do Kubernetes para o painel de saúde do sistema (admin) — sem banco de dados, sem schema, o único serviço com RBAC no cluster |
-| [`frontend`](https://github.com/tc2-fiap/frontend) | O app React — catálogo com capas de jogos, um passo de checkout real (QR code PIX quando um gateway real está ativo), biblioteca, uma seção de admin para a trilha de auditoria entre serviços e a saúde do sistema, e uma alternância de idioma Inglês/Português que mostra R$ ou um preço em USD convertido ao vivo |
-| [`orchestration`](https://github.com/tc2-fiap/orchestration) | O chart Helm guarda-chuva: Postgres, RabbitMQ, MongoDB, Redis, o gateway Kong, Prometheus e Grafana, e todos os subcharts de serviço; também o `scripts/smoke.sh` ponta a ponta e um setup com Docker Compose |
+| [`users-api`](https://github.com/tc2-fiap/users-api) | Cadastro, login, login com Google, emissão do JWT, papéis `Player` e `Admin` |
+| [`catalog-api`](https://github.com/tc2-fiap/catalog-api) | Catálogo de jogos, avaliações (MongoDB), cache (Redis) e cotação USD/BRL |
+| [`orders-api`](https://github.com/tc2-fiap/orders-api) | Pedidos, biblioteca do usuário e log de auditoria por pedido |
+| [`payments-api`](https://github.com/tc2-fiap/payments-api) | Gateway de pagamento (simulado por padrão) e registros de pagamento |
+| [`notifications-api`](https://github.com/tc2-fiap/notifications-api) | Notificações de boas-vindas e de compra: processa no cluster (`local`) ou lê o DynamoDB (`lambda`) |
+| [`notifications-function`](https://github.com/tc2-fiap/notifications-function) | A função de notificações (AWS Lambda, com AWS SAM e Terraform) e o runner local que a executa fora da AWS, com SQS e DynamoDB locais |
+| [`sqs-bridge`](https://github.com/tc2-fiap/sqs-bridge) | Encaminha dois eventos do RabbitMQ para a fila SQS |
+| [`platform-api`](https://github.com/tc2-fiap/platform-api) | Introspecção dos pods do cluster para a tela de saúde do sistema (admin) |
+| [`frontend`](https://github.com/tc2-fiap/frontend) | App React: catálogo, carrinho, checkout, biblioteca, avaliações e área de admin, em português e inglês |
+| [`orchestration`](https://github.com/tc2-fiap/orchestration) | Chart Helm guarda-chuva, Docker Compose, Kong, Prometheus e Grafana, `smoke.sh`, `security-test.sh` e `test-all.sh` |
 
-Para subir o sistema inteiro em um cluster Kubernetes local, clone os dez repositórios acima em um único diretório pai vazio (mantendo os nomes de pasta padrão — o chart Helm do `orchestration` espera que os oito repositórios de serviço de que depende sejam caminhos irmãos literais), depois, a partir de `orchestration/`:
+O monólito que este sistema substitui, o `base-project`, está em [`github.com/KainanGuerra/fiap-games`](https://github.com/KainanGuerra/fiap-games) e não é alterado.
 
-```bash
-helm dependency update
-helm install fiap-games .
-```
+## Convenções
 
-Isso sobe 14 pods (seis serviços de backend, o frontend, e Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana e o gateway Kong; 15 quando as notificações rodam na AWS Lambda) a partir de um cluster limpo, sem nenhum reinício, acessados por uma única URL base do gateway Kong. Veja [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) ([English](getting-started/GETTING_STARTED.md)) para o passo de clonagem completo, os pré-requisitos, a verificação e um passo a passo de demonstração.
-
-Cada repositório de serviço também roda de forma independente via seu próprio `docker-compose.yml` — veja o `README.md` daquele repositório.
-
-## O monólito de referência
-
-O `base-project` — o monólito modular original em .NET 10 (Usuários + Jogos, JWT, MongoDB, Docker Compose, CI/CD, Terraform) que este sistema substitui — vive em [`github.com/KainanGuerra/fiap-games`](https://github.com/KainanGuerra/fiap-games), material de referência somente leitura, não modificado durante este projeto. Veja o próprio [`docs/DOCUMENTATION.md`](https://github.com/KainanGuerra/fiap-games/blob/main/docs/DOCUMENTATION.md) daquele repositório para entender como ele foi construído, e seu `README.md` para saber como executá-lo.
-
-## Os documentos de design
-
-Este repositório reúne toda especificação, registro de decisões e documentação narrativa do projeto (`notes.md` 34, 44, 46, 50, 55):
-
-| Documento | Conteúdo | Idiomas |
-|---|---|---|
-| [`DISCOVERIES.md`](discovers/DISCOVERIES.md) | Conceitos que surgiram durante a construção deste sistema, rastreados até sua origem real | Português |
-| [`instructions.md`](spec/instructions.md) | A especificação — arquitetura, responsabilidades de cada serviço, contratos de eventos, requisitos de Kubernetes, critérios de aceitação (marcados conforme verificados) | Somente inglês |
-| [`notes.md`](spec/notes.md) | Registro de decisões — por que cada escolha foi feita, o que foi rejeitado, e o que a reabriria | Somente inglês |
-| [`bdd.md`](spec/bdd.md) | Cenários de aceitação em Gherkin cobrindo os fluxos de eventos, o ciclo de vida do pedido e a forma da implantação | Somente inglês |
-| [`OVERVIEW.md`](context/OVERVIEW.md) | Por que este sistema existe e o que ele entrega (Fase 3, atual) | Português |
-| [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) | Como foi efetivamente construído — arquitetura da solução, fluxos de eventos, detalhamento por serviço, e a evolução da Fase 2 para a Fase 3 (Fase 3, atual) | Português |
-| [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) | Pré-requisitos, subida em k3s, Docker Compose, kind ou minikube, escolha de quem processa as notificações, verificação, passo a passo de demonstração (Fase 3, atual) | Português |
-| [`phase-2/`](phase-2/README.md) | A documentação da **Fase 2** congelada: arquitetura, visão geral, primeiros passos, especificação e os diagramas originais | Português (cópia fiel) |
-| [`diagrams/`](diagrams/evolution-phase-2-to-3.md) | Os diagramas da Fase 3 e o diagrama de **evolução** Fase 2 → Fase 3 (verde: novo; âmbar: mudou; vermelho: saiu) | Português |
-| [`SECURITY_REPORT.md`](security/SECURITY_REPORT.md) | Varredura de segurança: o que foi medido, o que foi corrigido e reverificado, os riscos aceitos e o que ficou adiado (fase 3) | Português |
-| [`DEPLOY_VERIFICATION.md`](technical-assessment/DEPLOY_VERIFICATION.md) | Reimplantar um serviço depois de uma alteração de código, e como verificar de verdade que a reconstrução chegou ao cluster em execução (não apenas assumir isso) | Português |
-| [`KIND_STARTUP_FAILURE.md`](technical-assessment/KIND_STARTUP_FAILURE.md) | Relatório de incidente: o `kind` não subia em uma máquina — linha do tempo, o que foi descartado, o que capturar se voltar (causa desconhecida) | Português |
-| [`AWS_DEPLOY_WALKTHROUGH.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) | Passo a passo do deploy real das notificações serverless na AWS: ordem dos comandos, o que deu errado (região), onde ver a Lambda executar | Português |
-| [`TEST_COVERAGE.md`](test-coverage/TEST_COVERAGE.md) | Cobertura de linhas medida, por serviço | Português |
-| [`frontend/design/`](https://github.com/tc2-fiap/frontend/tree/main/design) | Identidade visual — tokens de cor, marca, logomarca, favicon — aplicados literalmente no frontend, mantidos no único repositório que os usa (`notes.md` 44) | Somente inglês |
-
-`instructions.md` é *o quê*. `notes.md` é *o porquê*. `bdd.md` é *como você saberia que funciona*. `OVERVIEW.md` é *por que existe*, `ARCHITECTURE.md` é *o que de fato foi construído*. `instructions.md`/`notes.md`/`bdd.md` permanecem em um único idioma — são uma especificação e um log de engenharia somente-acréscimo escritos durante a construção, não documentação narrativa voltada ao leitor (`notes.md` 35).
-
-### Notas de construção de funcionalidades
-
-[`features/`](features/) começou como especificações de trabalho ainda não construído (`notes.md` 37) — ambas já foram implementadas, com seus banners de status atualizados no próprio arquivo em vez de deixados desatualizados. Ficam guardadas como notas de construção e referência de API de terceiros (rotas, mapeamento de vocabulário de status, o que já foi verificado ao vivo e o que ainda está pendente), em vez de incorporadas ao `ARCHITECTURE.md`, já que quem lê esse documento não precisa dos formatos brutos de request/response de terceiros. Somente inglês.
-
-| Documento | Status |
-|---|---|
-| [`features/quotation-feature.md`](features/quotation-feature.md) | **Implementado** (`notes.md` 39) — `GET /api/quotations/usd-brl` no `catalog-api`, Frankfurter com fallback para ExchangeRate-API, somente para exibição |
-| [`features/payment-gateway-simulate.md`](features/payment-gateway-simulate.md) | **Implementado, verificação em sandbox real pendente** (`notes.md` 38) — `AbacatePayGateway`/`MercadoPagoGateway` atrás de um `PaymentGatewayChain` ordenado. Existem dois caminhos de confirmação: um `BackgroundService` de polling com backoff exponencial, o caminho ativo nesta topologia local (sem Ingress público para um provedor chamar de volta); e um receptor de webhook (`POST /api/payments/webhooks/{provider}`, verificado por HMAC) totalmente construído e conectado para uma implantação real, apenas inativo aqui. Todas as chamadas HTTP dos gateways são mockadas nos testes — nada chamou um provedor real ainda. |
-
-## Escolhas de design notáveis
-
-Algumas que divergem da leitura óbvia dos requisitos, cada uma justificada em `notes.md`:
-
-- **Um OrdersAPI dedicado.** O briefing original colocava o início da compra no catálogo; um catálogo é dado de referência de produto, um pedido é um agregado transacional. Eles são separados aqui, deliberadamente.
-- **PostgreSQL, não MongoDB.** Uma mudança em relação ao projeto de referência, motivada pela necessidade de transações reais para um outbox transacional.
-- **Um banco de dados, um schema e um role por serviço.** Fronteiras impostas por concessões do Postgres, não por disciplina do desenvolvedor — verificado ao vivo, não apenas afirmado.
-- **Um gateway de pagamento substituível.** Simulação determinística por padrão (`notes.md` 4); `AbacatePayGateway` e `MercadoPagoGateway` também já foram construídos, compostos em uma cadeia de fallback ordenada atrás do valor de ConfigMap `PaymentGateway:Providers` — a verificação em sandbox real contra uma conta de provedor de verdade é a única coisa ainda pendente (`notes.md` 38).
-- **Uma trilha de auditoria de admin composta na camada de visualização.** Um admin pode ver todo pedido, seus eventos, seu registro de pagamento e suas notificações — cada serviço expondo apenas seu próprio dado através do seu próprio endpoint de admin, nunca uma consulta entre schemas.
-- **Login com Google sem um fluxo de redirecionamento OAuth.** A verificação de ID token não precisa de uma URL pública de callback, contornando o mesmo problema de túnel que mantém o gateway de pagamento real como opcional.
-- **A documentação vive em seu próprio repositório, publicado separadamente e nunca clonado junto com os dez repositórios de execução** — sua camada narrativa (este arquivo, `OVERVIEW.md`, `ARCHITECTURE.md`, `GETTING_STARTED.md`, `TEST_COVERAGE.md`, o `README.md` de cada repositório) é bilíngue inglês/português; a especificação e o registro de decisões permanecem somente em inglês (`notes.md` 34, 35, 44, 50).
-
-## Próxima fase
-
-[`next-phase/next-phase.md`](next-phase/next-phase.md) é onde o trabalho pendente, ainda não construído, é planejado antes de começar — hoje: colocar os webhooks de pagamento e o e-mail via Resend (já construídos) de fato em produção, uma estratégia barata de implantação em um ambiente real, e separar a role `Admin` em `Manager` (pessoas/compras) e `Admin` (sistema/operações). Nada disso está implementado ainda; migra para o `notes.md` e para o resto da documentação deste repositório do mesmo jeito que `features/` já funciona, assim que for de fato entregue. Somente em inglês, igual `features/` e `spec/`.
-
-## Contexto
-
-Projeto acadêmico (FIAP). O briefing original de requisitos está em português; a documentação narrativa é só em português; a especificação técnica (`instructions.md`), o registro de decisões (`notes.md`) e os cenários (`bdd.md`) ficam em inglês.
+- A documentação narrativa é um arquivo por assunto, em português. `instructions.md`, `notes.md` e `bdd.md` ficam em inglês: são a especificação e um registro de decisões que só recebe acréscimos.
+- Cada repositório de código tem o próprio `README`, em inglês e português.
+- Os repositórios de código são irmãos no disco; o chart do `orchestration` depende disso. Este repositório não precisa estar ao lado deles.

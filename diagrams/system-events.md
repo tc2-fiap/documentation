@@ -1,8 +1,6 @@
-# Eventos de todo o sistema — Fase 3 (atual)
+# Eventos de todo o sistema
 
-> Versão da **Fase 3**. A da Fase 2 está congelada em [`../phase-2/diagrams/system-events.md`](../phase-2/diagrams/system-events.md). O que mudou: as linhas de notificação trazem o **`source`**, e a página ganhou o filtro **"Processado por"** ([`notification-modes.md`](notification-modes.md)).
-
-Como a página `/admin/events` compõe a lista de "tudo o que já aconteceu" a partir de quatro endpoints admin "listar tudo" diferentes dos usados na trilha de auditoria por pedido. `catalog-api` está ausente aqui — não tem nenhum dos quatro endpoints "listar tudo" que essa página usa (consome o `TokenRevokedEvent`, transversal e sem relação com isso).
+Como a página `/admin/events` compõe a lista de tudo o que já aconteceu a partir de quatro endpoints de admin que listam tudo, diferentes dos usados na trilha por pedido. As linhas de notificação trazem o `source`, e a página filtra por "Processado por" ([modos de notificação](notification-modes.md)). O `catalog-api` não aparece: não tem nenhum desses endpoints. Contexto: [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) §6.
 
 ```mermaid
 flowchart TB

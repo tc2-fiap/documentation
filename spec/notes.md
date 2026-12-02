@@ -1595,3 +1595,38 @@ That split the real need into two genuinely different, separately-scoped capabil
 
 **Revisit if:** the integration tests become too slow for CI (split them with the `Integration` trait); the RabbitMQ topology starts to differ from what the harness does (add a broker container for that part); or the frontend gets a test suite.
 
+## 114. The AWS side can run locally: ElasticMQ, DynamoDB Local and a runner for the function
+
+**Context.** The notifications chain (`sqs-bridge` -> SQS -> Lambda -> DynamoDB -> `notifications-api`) needed an AWS account with access keys; without one, `processor=lambda` could not run, so anyone cloning the repositories could only exercise the `local` processor. `sqs-bridge` and `notifications-api` already accepted a custom endpoint (`Sqs:ServiceUrl`, `Dynamo:ServiceUrl`); the function did not.
+
+**Decision.**
+- **A runner, not a mock.** `notifications-function` gains `src/FiapGames.Notifications.Function.LocalRunner` (image `ghcr.io/tc2-fiap/notifications-function-local`, built and scanned by the repository's CI). It does what the SQS event source mapping does: long-polls the queue, hands up to 10 messages to the real `Function.HandleAsync` as one `SQSEvent`, deletes the ones not listed in `BatchItemFailures` and leaves the others on the queue. After 5 deliveries the queue's redrive policy moves a message to the dead-letter queue (`LocalQueues`, same settings as `template.yaml` except a shorter visibility timeout, 10 s instead of 90 s, so a retry does not take a minute and a half).
+- **The function accepts `DYNAMODB_ENDPOINT`** (and uses placeholder credentials when it is set, because there is no IAM role off AWS). Unset, nothing changes on Lambda.
+- **The table schema is code** (`DynamoSchema.EnsureAsync`), shared by the runner (which creates the queues and tables on start) and the integration tests. It mirrors `template.yaml` by hand.
+- **Switches.** Compose: `make local-aws` (profile `local-aws`: `elasticmq`, `dynamodb-local`, `notifications-function-local`, plus `sqs-bridge` and `notifications-api` in `lambda` mode). Helm: `global.aws.local.enabled=true` with `global.notifications.processor=lambda` (or `both`); it renders the three workloads, their `NetworkPolicy` ingress rules and the egress ports, and refuses to combine with real AWS settings. Real AWS stays available through the existing settings (`global.aws.queueUrl`, `notificationsTable`, `aws.*`); the region keeps its default, `us-east-2`.
+- **Verified** on the k3s demo cluster: `scripts/smoke.sh` 52/52 with `processor=lambda` and the local side, including a Welcome and a PurchaseConfirmation notification with `source=lambda` read back through `notifications-api`.
+
+**Rejected.** LocalStack (the current releases need an account token, which defeats "no account"); `sam local invoke` (invokes the handler once; it does not read the queue, so it is not the mapping); mocking SQS and DynamoDB in the tests only (it would leave the cluster path without a local equivalent).
+
+**Revisit if:** the runner's behaviour diverges from the real mapping in a way that matters (batching window, scaling, partial-failure semantics), or the SQS/DynamoDB emulators stop being freely available.
+
+## 115. Dependency audit: SSH.NET pinned in the test projects
+
+**Context.** After the integration tests (113) reached CI, the dependency-audit job failed in seven repositories: Testcontainers 4.6.0 pulls in `SSH.NET` 2024.2.0, which has two published high-severity advisories (GHSA-q939-rpr3-3284, GHSA-mggc-4xg6-vcxf). The build-and-test jobs had passed.
+
+**Decision.** Each test project that uses Testcontainers references `SSH.NET` 2026.0.1 directly, with a comment saying why. The audit keeps scanning the test projects.
+
+**Rejected.** Excluding test projects from the audit (the gate would stop meaning "no known vulnerable package"); waiting for a Testcontainers release.
+
+**Revisit if:** Testcontainers ships a release that depends on a patched `SSH.NET` (then drop the pin).
+
+## 116. Phase 2 documentation folder removed; documentation rewritten in plain language
+
+**Context.** Entry 107 froze the Phase 2 documents in `phase-2/` so the two architectures could be compared. In practice the copy was read by nobody, duplicated fourteen files, and every Phase 3 document carried a banner and a link to it. The narrative documents had also accumulated meta-text (what the document is, which entry decided what, what was rewritten when).
+
+**Decision.** `phase-2/` is deleted; it stays in git history (last present at `93d030e`, and the original Phase 2 text is at `e5e98fe`). The comparison lives in two places only: a "What changed from Phase 2 to Phase 3" section of `ARCHITECTURE.md` and `diagrams/evolution-phase-2-to-3.md`. The narrative documents were rewritten to describe the system as it is, with its configuration and variables, without banners, review history or text addressed to a reader role. Older entries keep their original wording (they record what was true then, including their references to `phase-2/`).
+
+**Rejected.** Keeping the frozen copy; keeping it but moving it out of the main index (still two records that can diverge).
+
+**Revisit if:** someone needs to read the exact Phase 2 text, in which case `git show e5e98fe:<path>` has it.
+

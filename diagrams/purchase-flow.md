@@ -1,8 +1,6 @@
-# Fluxo de compra — Fase 3 (atual)
+# Fluxo de compra
 
-> Versão da **Fase 3**. A da Fase 2, em que só o `notifications-api` tratava o `PaymentProcessedEvent`, está congelada em [`../phase-2/diagrams/purchase-flow.md`](../phase-2/diagrams/purchase-flow.md). A diferença entre as duas está em [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md). A parte de pedido e pagamento **não mudou** da Fase 2 para a Fase 3.
-
-Do `POST /api/orders` (agora entrando pelo Kong, que valida o JWT) até `Paid`/`Failed`: a leitura síncrona de preço no `catalog-api`, o outbox transacional publicando `OrderPlacedEvent`, a cobrança determinística no `payments-api`, e o `PaymentProcessedEvent` fechando o ciclo em `orders-api` e nas notificações, que **dependem de `global.notifications.processor`** ([`notification-modes.md`](notification-modes.md)). Referenciado em `../architecture/ARCHITECTURE.md` §5.2.
+Do `POST /api/orders` (entrando pelo Kong, que valida o JWT) até `Paid` ou `Failed`: a leitura síncrona de preço no `catalog-api`, o outbox transacional publicando `OrderPlacedEvent`, a cobrança determinística no `payments-api` e o `PaymentProcessedEvent` fechando o ciclo no `orders-api` e nas notificações. Quem notifica depende de `global.notifications.processor` ([modos de notificação](notification-modes.md)). Contexto: [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) §5.2.
 
 ```mermaid
 sequenceDiagram
@@ -14,7 +12,7 @@ sequenceDiagram
     participant P as payments-api
     participant N as notifications-api
     participant B as sqs-bridge
-    participant L as notifications-function (Lambda)
+    participant L as notifications-function
 
     C->>K: POST /api/orders {GameIds} + JWT
     K->>K: valida o JWT (iss, RS256) e aplica o limite de taxa
@@ -40,7 +38,7 @@ sequenceDiagram
 
     alt processador lambda ou both
         R->>B: PaymentProcessedEvent
-        B->>L: via SQS (entrega pelo menos uma vez)
+        B->>L: via SQS, na AWS ou no ElasticMQ (entrega pelo menos uma vez)
         L->>L: consulta UserProjection (DynamoDB), put condicional por OrderId
         L->>L: envia confirmação ou aviso de falha e grava no DynamoDB (source = lambda)
     end

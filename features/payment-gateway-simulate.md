@@ -82,7 +82,7 @@ Content-Type: application/json
 }
 ```
 
-`X-Idempotency-Key` is a fresh GUID per attempt, not the `OrderId` — Mercado Pago's idempotency semantics are its own concept, distinct from this system's `OrderId`-keyed idempotency (`notes.md` 8). Response `id` (numeric) is stored as `Payment.ExternalReference`.
+`X-Idempotency-Key` is a fresh GUID per attempt, not the `OrderId` — Mercado Pago's idempotency semantics are its own concept, distinct from this system's `OrderId`-keyed idempotency. Response `id` (numeric) is stored as `Payment.ExternalReference`.
 
 **Triggering sandbox approval — called immediately after create, same autonomy rationale as AbacatePay:**
 
@@ -107,6 +107,6 @@ Authorization: Bearer <ACCESS_TOKEN>
 ## If this gets extended further
 
 - A new gateway needs one new class implementing `IPaymentGateway` (+ `IPaymentStatusChecker` if it can return `Processing`) and its `ProviderName` constant appended to `PaymentGateway:Providers` — no chain, consumer, or poller code changes (see `notes.md` 38 for why this stays string-keyed rather than an enum).
-- Sandbox/dev-mode credentials only — never production credentials, and never present a sandbox result as a real transaction (`notes.md` 5).
+- Sandbox/dev-mode credentials only — never production credentials, and never present a sandbox result as a real transaction.
 - Keep `SimulatedPaymentGateway` as the CI/test/fallback path and the config default; don't remove it.
 - When live sandbox verification actually happens, record it as its own `notes.md` entry rather than folding it silently into 38.

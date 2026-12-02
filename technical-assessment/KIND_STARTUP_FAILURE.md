@@ -1,6 +1,8 @@
 # Relatório de incidente — o `kind` não subia na máquina do desenvolvedor
 
-**Status: aberto — intermitente, causa desconhecida.** O `kind` falhou repetidamente numa máquina durante a Fase 3, funcionou por uma janela em 30/11/2026 sem nenhuma mudança que consigamos nomear, e **voltou a falhar, sob demanda, em 01/12/2026** (§7). Um problema real e separado de AppArmor foi encontrado no caminho (afeta o k3s, não o `kind`). Este relatório registra o que aconteceu, o que foi descartado, o que foi concluído errado na época e o que capturar se voltar. Registros de decisão: [`notes.md`](../spec/notes.md) 103.
+**Status: aberto, intermitente, causa desconhecida.** O `kind` falhou repetidamente numa máquina durante a Fase 3, funcionou por uma janela em 30/11/2026 sem mudança identificável e voltou a falhar, sob demanda, em 01/12/2026 (§7). No caminho apareceu também um problema separado de AppArmor, que afeta o k3s e não o `kind` (§6). O relatório registra o que aconteceu, o que foi descartado, o que foi concluído errado na época e o que capturar se o problema voltar.
+
+**Em uso hoje:** o sistema roda em k3s, com 14 pods, `scripts/smoke.sh` 50/50 (52/52 com as notificações pela Lambda local) e `security-test.sh` sem achados. A investigação do `kind` não foi refeita desde 01/12/2026.
 
 ## 1. Resumo
 
@@ -63,7 +65,7 @@ Os horários não foram registrados com precisão; a ordem foi.
 | 10 | Cerca de 3 horas depois do último reboot: `kind` com um patch do containerd, um `kind` de controle sem ele, depois a config real do repositório, depois a instalação completa | **Tudo limpo** (§7) |
 | 11 | **Dia seguinte, 01/12/2026** (máquina ligada há 9 h 11 min, k3s e seus 13 pods rodando): `kind create` com a configuração do repositório | **Falhou no primeiro estágio, toda vez** — 7 tentativas com dois nomes de cluster, inclusive com os pods do k3s reduzidos a zero (§7) |
 
-Não há um padrão simples de tempo ligado. As execuções logo após reboot subiram mas perderam o kubelet; as do meio, entre reboots, nem subiram; as limpas vieram horas depois de um reboot. (Uma versão anterior do `notes.md` 103 dizia que as falhas aconteceram todas logo depois de um reboot. Estava errado e foi corrigido.)
+Não há um padrão simples de tempo ligado. As execuções logo após reboot subiram mas perderam o kubelet; as do meio, entre reboots, nem subiram; as limpas vieram horas depois de um reboot.
 
 ## 5. Hipóteses e o que a evidência diz
 

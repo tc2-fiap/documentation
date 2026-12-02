@@ -1,6 +1,6 @@
 # Relatório de segurança — varredura e tratamento (fases 0 a 4)
 
-**Estado:** todas as fases concluídas: base (0), vulnerabilidades conhecidas (1), endurecimento (2), mudanças de design (3) e testes dinâmicos (4). Decisões e justificativas em [`../spec/notes.md`](../spec/notes.md) 110 e 111.
+**Estado:** todas as fases concluídas: base (0), vulnerabilidades conhecidas (1), endurecimento (2), mudanças de design (3) e testes dinâmicos (4). As decisões estão nas entradas 110 e 111 de [`notes.md`](../spec/notes.md).
 
 ## 1. O que foi coberto, e como
 
@@ -63,7 +63,7 @@
 
 ## 6. Fase 3: mudanças de design (feitas)
 
-Entrada 111 do `notes.md`. (1) **Segredos gerados**: nenhuma senha ou chave no repositório, `helm install` falha sem `secrets.local.yaml`, e as senhas de desenvolvimento antigas, que continuam no histórico do git, estão **declaradas queimadas**. (2) **JWT RS256**: só o `users-api` tem a chave privada; os validadores aceitam apenas RS256. (3) **Cookie `HttpOnly; SameSite=Strict`** no lugar do `localStorage`, com proteção CSRF (`X-Requested-With` e `Sec-Fetch-Site`). (4) **TLS opcional** no Kong com HSTS (`kong.tls.enabled`).
+Mudanças de design (entrada 111 do `notes.md`). (1) **Segredos gerados**: nenhuma senha ou chave no repositório, `helm install` falha sem `secrets.local.yaml`, e as senhas de desenvolvimento antigas, que continuam no histórico do git, estão **declaradas queimadas**. (2) **JWT RS256**: só o `users-api` tem a chave privada; os validadores aceitam apenas RS256. (3) **Cookie `HttpOnly; SameSite=Strict`** no lugar do `localStorage`, com proteção CSRF (`X-Requested-With` e `Sec-Fetch-Site`). (4) **TLS opcional** no Kong com HSTS (`kong.tls.enabled`).
 
 **Medido no k3s local, após recriar o banco (14 pods, 0 reinícios):** `scripts/smoke.sh` **50/50** (inclui 8 checagens de cookie e CSRF) e `scripts/security-test.sh` **83 ok, 0 achados, 1 nota** (o 409 no cadastro de e-mail existente, já aceito). Testes (medidos em 02/12/2026, depois da cobertura da `notes.md` 113): 437 passam e nenhum é ignorado, entre eles os de RS256, confusão de algoritmo e CSRF do cookie, agora também contra o `Program.cs` real de cada serviço.
 

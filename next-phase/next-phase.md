@@ -21,7 +21,7 @@ Both payment webhooks and email delivery are already built — this isn't about 
 
 ### Email — the cheap win
 
-> **Phase 3 update (`../spec/notes.md` 102):** sending moved out of `notifications-api` into the `notifications-function` Lambda, so the switch below is now the SAM parameters `EmailProvider=resend` and `ResendApiKey` (redeploy the stack), not a Helm Secret. The reasoning still holds.
+> **Phase 3 update:** sending moved out of `notifications-api` into the `notifications-function` Lambda, so the switch below is now the SAM parameters `EmailProvider=resend` and `ResendApiKey` (redeploy the stack), not a Helm Secret. The reasoning still holds.
 
 Resend email is **fully implemented already**: `ResendEmailSender.cs` (now in `notifications-function`), selected via the `EMAIL_PROVIDER` setting (`console` default, `resend` opt-in). Going live needs:
 
@@ -60,8 +60,8 @@ Everything built so far runs exclusively on a local `kind` cluster (`instruction
 - **Resource requests/limits exist on every Deployment** (set in the security-hardening pass, `notes.md` 93, and for every Phase 3 pod) — modest values sized for a local node, **not load-tested**, so they need real numbers before scheduling on a small, cheap node.
 - **Postgres**: single instance, `postgres:16-alpine`, one 2Gi PVC, no backup strategy.
 - **RabbitMQ**: single instance, **no PVC at all** — queued/unrouted messages don't survive a pod restart today. A real gap, not just a local-dev shortcut, since it'd lose real events in production.
-- **Gateway**: no TLS, no cert-manager, no real hostname anywhere. The entry point is Kong (`notes.md` 99), a Deployment the umbrella chart already manages, and since `notes.md` 103 how it is exposed is a value (`kong.expose.mode`: `hostPort` for kind, `loadBalancer`, `nodePort` or `clusterIP` elsewhere) instead of assuming `kind`. What is still missing is TLS and a hostname in front of it.
-- **Secrets**: no value has a default any more (`notes.md` 111): `scripts/gen-secrets.sh` generates random passwords and an RSA key pair into a git-ignored file you pass with `-f`, and the chart refuses to install without them. What is still missing is an external-secrets or sealed-secrets pattern, and rotating the JWT key without ending every session.
+- **Gateway**: no TLS, no cert-manager, no real hostname anywhere. The entry point is Kong, a Deployment the umbrella chart already manages, and since `notes.md` 103 how it is exposed is a value (`kong.expose.mode`: `hostPort` for kind, `loadBalancer`, `nodePort` or `clusterIP` elsewhere) instead of assuming `kind`. What is still missing is TLS and a hostname in front of it.
+- **Secrets**: no value has a default any more: `scripts/gen-secrets.sh` generates random passwords and an RSA key pair into a git-ignored file you pass with `-f`, and the chart refuses to install without them. What is still missing is an external-secrets or sealed-secrets pattern, and rotating the JWT key without ending every session.
 
 ### Recommended cheapest path
 
@@ -71,7 +71,7 @@ A single small VPS running a lightweight single-node Kubernetes distro — **k3s
 
 - **Tune the resource requests/limits** — they exist but were sized for a local node, not measured under load.
 - **TLS** — the gateway has an optional HTTPS listener and HSTS already (`kong.tls.enabled`, a self-signed certificate from `gen-secrets.sh --tls`); what is missing is a real domain, `cert-manager`, and Let's Encrypt, terminating at (or in front of) Kong. `kong.expose.mode=loadBalancer` is the production-shaped mode; an optional Ingress/Gateway in front of the Kong Service is the way to add a hostname and certificates without touching the Kong config.
-- **Secret storage and rotation** — the values are generated locally now (`notes.md` 111); what a real deployment still needs is somewhere to keep them besides one local file (external-secrets or sealed-secrets), the gateway API keys and the Resend key (a SAM parameter of the Lambda) filled in, and a JWT key rotation with an overlap window.
+- **Secret storage and rotation** — the values are generated locally now; what a real deployment still needs is somewhere to keep them besides one local file (external-secrets or sealed-secrets), the gateway API keys and the Resend key (a SAM parameter of the Lambda) filled in, and a JWT key rotation with an overlap window.
 - **RabbitMQ persistence** — add a PVC before production; this is the one outright correctness gap in the current setup, not just a hardening step.
 - **Postgres backups** — at minimum, a scheduled `pg_dump` job. A managed Postgres instance is a reasonable paid upgrade path if budget allows, since it's the one component holding the only source of truth in the system — but that's an optional step up, not a requirement to go live.
 
@@ -170,6 +170,6 @@ Who can promote a user to `Manager` or `Admin`? Today any `Admin` can promote an
 
 A catch-all for ideas smaller or less-formed than the three sections above. Add a one-line bullet here as ideas come up; a bullet graduates to its own numbered section once it's actually being planned in detail.
 
-- **Harden the AWS notifications deploy.** The Lambda path is deployed (us-east-2) and verified end to end, and CI redeploys it on every push to `main` (`notes.md` 104, 105). What is left: replace the long-lived deploy key in GitHub secrets with GitHub OIDC and an IAM role; measure the real monthly cost; exercise the dead-letter queue and a real e-mail provider (`EmailProvider=resend`); and decide whether `both` should de-duplicate across sources (`notes.md` 106).
+- **Harden the AWS notifications deploy.** The Lambda path is deployed (us-east-2) and verified end to end, and CI redeploys it on every push to `main`. What is left: replace the long-lived deploy key in GitHub secrets with GitHub OIDC and an IAM role; measure the real monthly cost; exercise the dead-letter queue and a real e-mail provider (`EmailProvider=resend`); and decide whether `both` should de-duplicate across sources.
 - **Re-measure test coverage.** `TEST_COVERAGE.*` is from 2026-09-14 and covers six services; since then every service gained tests and two repos (`notifications-function`, `sqs-bridge`) were added. The counts and percentages there are stale.
 - **Find out why `kind` is killed on the developer's machine** — see `technical-assessment/KIND_STARTUP_FAILURE.*`; it needs the host security agent's console or a second machine.
