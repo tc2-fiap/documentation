@@ -668,3 +668,82 @@ Who processes the welcome and purchase notifications is one setting, `global.not
     When the queue URL, table name or access keys are missing
     Then the chart fails to render, saying which value is missing
 ```
+
+## Feature: Game reviews in the frontend (Phase 3)
+
+Reviews are one document per user and game in MongoDB; the game carries a derived average that an event recomputes (`notes.md` 108).
+
+```gherkin
+  Scenario: A player rates a game and comments
+    Given I am signed in
+    When I give a game 4 stars and a comment
+    Then my review is saved immediately
+    And it appears in the game's list under my name as "You"
+
+  Scenario: A rating outside 1 to 5 is refused
+    When I try to save a review with 9 stars
+    Then the request is rejected with 400
+
+  Scenario: Editing my own review keeps one review per user and game
+    Given I already reviewed a game
+    When I change the stars and the comment
+    Then there is still exactly one review of mine for that game
+    And it shows that it was edited
+
+  Scenario: The review says whether the author bought the game
+    Given I have a Paid order for a game
+    When I review it
+    Then my review is tagged "bought this game"
+    And someone who never bought it is tagged "has not bought this game"
+    And if orders-api cannot be asked, the review is saved without a tag
+
+  Scenario: Buying a game after reviewing it turns the tag to bought
+    Given I reviewed a game I had not bought, so my review says "has not bought this game"
+    When I buy that game and the order becomes Paid
+    Then orders-api publishes OrderPaidEvent
+    And my review of that game changes to "bought this game"
+    And an order that stays Pending or fails changes nothing
+
+  Scenario: My own review leads the list and carries edit and delete
+    Given I wrote a review of a game
+    When I open the game's reviews
+    Then my review is the first one on page 1
+    And only my review shows Edit and Delete
+    And if an admin removed it, it still leads my list, marked removed with the criterion and the reason, without those buttons
+
+  Scenario: Reviewers' names come from users-api
+    When the reviews of a game are listed
+    Then each author is shown as first name and the initial of the last name
+    And no e-mail address is returned
+    And if users-api is down, the author is shown as "Jogador"
+
+  Scenario: The game's average is recomputed after a review changes
+    Given a game has no reviews
+    When a review is saved
+    Then GameReviewsChangedEvent is published
+    And shortly afterwards the game's rating count and average reflect it
+    And a duplicate delivery of the event changes nothing
+
+  Scenario: The catalog can be sorted and filtered by rating
+    When I sort by rating, best first
+    Then rated games come first, ordered by average and then by number of reviews
+    And unrated games come last
+    When I sort by rating, worst first
+    Then unrated games are still last
+    When I filter by a minimum of 4 stars
+    Then only games whose average is at least 4 are listed
+
+  Scenario: An admin removes a review with a criterion and a reason
+    Given a review by another user
+    When an admin removes it with the criterion "Spam" and a reason
+    Then it disappears from the public list and from the average
+    And the author sees that it was removed, with the criterion and the reason
+    And the author cannot edit or delete it
+    But an admin can restore it, and the average counts it again
+
+  Scenario: Removing a review needs a reason
+    When an admin removes a review without a reason, or with a criterion outside the list
+    Then the request is rejected with 400
+    And a player who tries to moderate gets 403
+```
+

@@ -4,7 +4,7 @@
 
 Como uma requisição do navegador chega a cada serviço através do **Kong** (o API Gateway, que valida o JWT), e como os serviços se conectam entre si: leitura síncrona de preço, eventos via RabbitMQ, cada serviço transacional com seu próprio schema no Postgres, e os dados que não são transacionais (avaliações, cache) em MongoDB e Redis. Referenciado em `../architecture/ARCHITECTURE.pt-BR.md` §1.
 
-Estas setas são também, literalmente, a lista de permissões das **11 `NetworkPolicy`** de `orchestration/templates/network-policy.yaml`, aplicadas pelo Calico no `kind` e verificadas no k3s com um teste de controle negativo: uma conexão que não está desenhada aqui é bloqueada.
+Estas setas são também, literalmente, a lista de permissões das **12 `NetworkPolicy`** de `orchestration/templates/network-policy.yaml`, aplicadas pelo Calico no `kind` e verificadas no k3s com um teste de controle negativo: uma conexão que não está desenhada aqui é bloqueada.
 
 ```mermaid
 flowchart LR
@@ -20,6 +20,8 @@ flowchart LR
     Kong -->|"/grafana"| Grafana["Grafana"]
 
     Orders -.->|"consulta de preço, HTTP síncrono"| Catalog
+    Catalog -.->|"avaliações: comprou o jogo? (HTTP, token do usuário)"| Orders
+    Catalog -.->|"avaliações: nome do autor (HTTP, token do usuário)"| Users
     Catalog -.->|"cotação USD/BRL, cacheada"| Frankfurter[("Frankfurter /\nExchangeRate-API")]
     Catalog --> Mongo[("MongoDB\n(avaliações)")]
     Catalog --> Redis[("Redis\n(cache)")]
@@ -30,6 +32,9 @@ flowchart LR
     RabbitMQ -.-> Orders
     RabbitMQ -.->|"processador local ou both"| Notifications
     RabbitMQ -.->|"TokenRevokedEvent (logout, transversal)"| Users & Catalog & Orders & Payments & Notifications & Platform
+    Catalog -.->|"GameReviewsChangedEvent (publica e consome: recalcula a nota)"| RabbitMQ
+    Orders -.->|"OrderPaidEvent"| RabbitMQ
+    RabbitMQ -.->|"OrderPaidEvent (só vira a etiqueta comprou)"| Catalog
     Platform -.->|"lista pods (RBAC)"| K8sAPI[("Kubernetes API")]
 
     Users --> Postgres[("PostgreSQL\n(1 instância, 1 schema+role por serviço)")]
@@ -49,4 +54,4 @@ flowchart LR
     Grafana -.-> Prometheus
 ```
 
-O desenho mostra **todos** os caminhos ao mesmo tempo; quais deles existem em um dado cluster depende de uma única configuração, `global.notifications.processor`: veja [`notification-modes.md`](notification-modes.md). Sem a parte AWS (`sqs-bridge`, SQS, Lambda, DynamoDB), o sistema sobe com **14 pods**; com ela, **15**.
+As avaliações do catálogo (a nota recalculada por evento, a etiqueta de compra e os nomes dos autores) estão detalhadas em [`review-flow.md`](review-flow.md). O desenho mostra **todos** os caminhos ao mesmo tempo; quais deles existem em um dado cluster depende de uma única configuração, `global.notifications.processor`: veja [`notification-modes.md`](notification-modes.md). Sem a parte AWS (`sqs-bridge`, SQS, Lambda, DynamoDB), o sistema sobe com **14 pods**; com ela, **15**.

@@ -39,8 +39,8 @@ O chart não depende de um cluster específico. Escolha **um** caminho:
 
 | Caminho | Quando usar | Estado nesta máquina de desenvolvimento |
 |---|---|---|
-| **k3s** | um Kubernetes de verdade, como serviço do host | **verificado**: sistema inteiro, smoke 21/21, NetworkPolicies aplicadas |
-| **Docker Compose** | sem Kubernetes, o mais simples | **verificado**: smoke 21/21; não cobre probes, `securityContext`, NetworkPolicies nem o `platform-api` |
+| **k3s** | um Kubernetes de verdade, como serviço do host | **verificado**: sistema inteiro, smoke completo (42 checagens), NetworkPolicies aplicadas |
+| **Docker Compose** | sem Kubernetes, o mais simples | **verificado** com as 21 checagens do sistema base (as 21 das avaliações exigem as imagens publicadas com elas); não cobre probes, `securityContext`, NetworkPolicies nem o `platform-api` |
 | **kind** | o caminho original da Fase 2 | **instável**: funcionou numa janela e falha de forma intermitente, sem causa identificada ([relatório](../technical-assessment/KIND_STARTUP_FAILURE.pt-BR.md)) |
 | **minikube** | outro cluster local | **não testado** aqui; a receita está no README do `orchestration` |
 
@@ -144,7 +144,7 @@ O teste de fumaça faz a verificação de ponta a ponta de uma vez (regras de JW
 ```bash
 cd orchestration
 scripts/smoke.sh http://localhost:30080     # k3s; no kind e no Compose a URL é http://localhost
-# esperado: RESULT: 21 passed, 0 failed
+# esperado: RESULT: 42 passed, 0 failed (21 do sistema base e 21 das avaliações)
 ```
 
 ### 5.1 Escolher quem processa as notificações
@@ -169,7 +169,7 @@ helm upgrade fiap-games . --kubeconfig <seu kubeconfig> --reset-then-reuse-value
 Para `lambda` ou `both` é preciso antes implantar a Lambda e passar os valores dela (fila, tabela e as duas chaves de acesso): o passo a passo, em ordem, com o que deu errado no caminho (a região da conta, entre outros), está em [`AWS_DEPLOY_WALKTHROUGH`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md). Para conferir o modo escolhido:
 
 ```bash
-EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh <url do gateway>   # 23 checagens (25 em both)
+EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh <url do gateway>   # 44 checagens (46 em both)
 ```
 
 > **Cluster criado antes do fluxo local voltar:** o script de init do Postgres só roda na primeira subida do banco, então o role `notifications` não existe. Recrie o volume do Postgres ou crie o role à mão (os mesmos comandos de `orchestration/templates/postgres/configmap-init.yaml`).
@@ -196,7 +196,8 @@ open http://localhost   # (no k3s, http://localhost:30080) ou apenas navegue at�
 4. Acompanhe a página do pedido: os mesmos itens, uma caixa de status do pedido e do pagamento, o total, e — se um gateway PIX real estiver configurado — um QR code para escanear. A transição `Pending` → `Paid`/`Failed` aparece no instante em que acontece, entregue por uma conexão Server-Sent Events em vez de consultada por polling (`notes.md` 53).
 5. Logado como o admin semeado, explore os quatro links de navegação: a visão de todos os pedidos (com página de detalhe por pedido), "Eventos do Sistema" (`/admin/events` — filtros em dropdown por origem, tipo e categoria, intervalo de datas, payload JSON bruto expansível em cada linha), "Gerenciar Jogos" (`/admin/games` — tabela filtrável com Editar, Excluir e um botão "Criar jogo") e "Saúde do Sistema" (`/admin/system` — pods ao vivo e o `/version` de cada serviço).
 6. Alterne o idioma no cabeçalho (EN/PT, visível mesmo antes de fazer login). Português sempre mostra o BRL nativo (ex.: `R$ 29,99`); inglês converte todo preço do catálogo para o equivalente em USD usando a cotação ao vivo, voltando para BRL se a cotação estiver indisponível — nunca um preço em branco ou quebrado. O carrinho, o checkout e a página do pedido sempre mostram as duas moedas juntas, independente da alternância. A escolha de idioma persiste entre recarregamentos (`notes.md` 35, 36, 39).
-7. Veja **quem processou cada notificação**: em *Eventos do Sistema*, cada linha de notificação tem um selo (**Local (cluster)** ou **AWS Lambda**) ao lado do tipo e há o filtro **"Processado por"**; o detalhe de cada pedido mostra o mesmo selo ao lado do status da notificação. Com o padrão `local`, tudo aparece como *Local (cluster)*; troque o processador (passo 5.1) e faça uma nova compra para ver a outra origem.
+7. **Avalie um jogo**: clique no título de um jogo no catálogo para abrir a página dele (`/catalog/:id`), dê de 1 a 5 estrelas e escreva um comentário; edite ou apague depois. A **sua avaliação aparece em primeiro lugar** na lista, com **Editar** e **Apagar**. Cada avaliação mostra o nome do autor (primeiro nome e inicial) e um selo **Comprou este jogo** / **Não comprou este jogo**, que passa para *comprou* se você comprar o jogo depois de avaliar. A média aparece nos cards do catálogo, que também podem ser **ordenados por avaliação** (melhores ou piores primeiro) e **filtrados por nota mínima**. Como admin, o botão *Remover (moderação)* pede um critério e um motivo; o autor vê os dois e não consegue mais editar a avaliação, e você pode *Restaurar*. A média do jogo se atualiza um instante depois de salvar (é recalculada por um evento).
+8. Veja **quem processou cada notificação**: em *Eventos do Sistema*, cada linha de notificação tem um selo (**Local (cluster)** ou **AWS Lambda**) ao lado do tipo e há o filtro **"Processado por"**; o detalhe de cada pedido mostra o mesmo selo ao lado do status da notificação. Com o padrão `local`, tudo aparece como *Local (cluster)*; troque o processador (passo 5.1) e faça uma nova compra para ver a outra origem.
 
 ### Pelo terminal
 
