@@ -673,14 +673,40 @@ Who processes the welcome and purchase notifications is one setting, `global.not
     Given the processor is both
     When a user registers and buys a game
     Then the same purchase has two notifications, one with source "local" and one with source "lambda" (or "lambda-local" on the local stand-in)
-    And the admin list merges them newest first
+    And each source lists its own notification on its own tab
     And nothing de-duplicates them across sources
 
   Scenario: The admin sees who processed each notification
     Given notifications from the three sources exist
     When an admin opens the system events page or an order's detail
     Then each notification shows a "processed by" badge: "Local (cluster)", "AWS Lambda" or "Lambda local"
-    And the events page can be filtered by it
+    And its origin is "notifications-api" for source "local" and "notifications-function" for "lambda" and "lambda-local"
+
+  Scenario: Each source has its own tab
+    Given notifications exist in more than one source
+    When an admin opens the Notifications tab of the system events page
+    Then there is one sub-tab per source: local processing, local Lambda and AWS Lambda
+    And each sub-tab lists only its own source, never a merged list
+    And the tab and sub-tab are part of the URL (?tab=notifications&source=...)
+
+  Scenario: A source can be listed whichever processor is set
+    Given the processor is lambda and PostgreSQL still holds notifications written earlier in local mode
+    When an admin opens the local-processing sub-tab
+    Then the earlier notifications are listed
+    And the sources endpoint reports processing false for it
+
+  Scenario: A source that is not configured says what to configure
+    Given the installation has no DynamoDB Local and no DynamoDB on AWS
+    When an admin opens the local Lambda sub-tab
+    Then the screen explains that the source is not configured and names the Helm value or Compose target that enables it
+    And GET /api/notifications/admin?source=lambda-local answers 409 with reason "not-configured"
+
+  Scenario: A source that is down says why and what to check
+    Given the DynamoDB Local pod is not running
+    When an admin opens the local Lambda sub-tab
+    Then the screen shows the reason (unreachable) and tells the admin which pods to check
+    And GET /api/notifications/admin?source=lambda-local answers 503 with reason "unreachable"
+    And the other sub-tabs keep working
 
   Scenario: A wrong setting is refused instead of silently ignored
     When the processor is neither local, lambda nor both

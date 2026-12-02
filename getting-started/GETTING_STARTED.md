@@ -159,7 +159,9 @@ A função pode rodar de duas formas, com o mesmo código e o mesmo contrato:
 | **AWS local** | ElasticMQ (SQS), DynamoDB Local e o runner `notifications-function-local`, dentro do cluster ou do Compose | Helm: `global.aws.local.enabled=true`. Compose: `make local-aws` |
 | **AWS** | Lambda, SQS e DynamoDB na conta AWS (us-east-2) | `global.aws.queueUrl`, `global.aws.notificationsTable`, `aws.bridge.*` e `aws.reader.*` (passo a passo em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md)) |
 
-Toda notificação tem um **`source`**: `local` (o `notifications-api` no cluster), `lambda` (a função na AWS) ou `lambda-local` (a mesma função no runner local). Na área de admin ele aparece como o selo **Processado por** (*Local (cluster)*, *AWS Lambda* ou *Lambda local*), como filtro em *Eventos do Sistema* e no detalhe de cada pedido.
+Toda notificação tem um **`source`**: `local` (o `notifications-api` no cluster), `lambda` (a função na AWS) ou `lambda-local` (a mesma função no runner local). Na área de admin ele aparece como o selo **Processado por** (*Local (cluster)*, *AWS Lambda* ou *Lambda local*) e como uma aba própria em *Eventos do Sistema* → *Notificações*. O detalhe de cada pedido mostra o selo e a origem (`notifications-api` ou `notifications-function`).
+
+O Helm define só **por onde passam as novas** notificações: `global.notifications.processor` e `global.notifications.lambdaTarget` (`aws`, `local` ou `auto`; `auto` usa `local` quando `global.aws.local.enabled=true` e não há `global.aws.queueUrl`). **Listar** é independente: cada fonte configurada tem a sua aba, e as duas pilhas (local e AWS) podem coexistir.
 
 ### AWS local no Kubernetes
 
@@ -186,7 +188,7 @@ Os valores ficam em `values.yaml`, em `global.aws.local`:
 | `sqsUrl` | `http://elasticmq:9324` | endpoint do SQS local |
 | `dynamoUrl` | `http://dynamodb-local:8000` | endpoint do DynamoDB local |
 
-As imagens estão em `awsLocal.*` (`elasticmqImage`, `dynamodbImage`, `runnerImage`). Não combine `global.aws.local.enabled` com `global.aws.queueUrl` ou `aws.*`: o chart recusa.
+As imagens estão em `awsLocal.*` (`elasticmqImage`, `dynamodbImage`, `runnerImage`). A pilha local sobe sempre que `global.aws.local.enabled=true`, qualquer que seja o processador, e pode conviver com `global.aws.queueUrl`, `global.aws.notificationsTable` e `aws.*` (AWS real). Com as duas configuradas, `global.notifications.lambdaTarget` escolhe para qual delas o `sqs-bridge` envia (`local` exige `global.aws.local.enabled=true`).
 
 O runner é configurado por variáveis de ambiente, que o chart e o Compose já preenchem:
 
@@ -197,6 +199,7 @@ O runner é configurado por variáveis de ambiente, que o chart e o Compose já 
 | `SQS_QUEUE_NAME`, `SQS_DLQ_NAME` | nomes das filas (padrão `fiap-notifications` e `fiap-notifications-dlq`) |
 | `SQS_VISIBILITY_TIMEOUT` | segundos até uma mensagem com falha voltar à fila (padrão 10) |
 | `EMAIL_PROVIDER` | `console` (padrão, o e-mail só vai para o log) ou `resend` |
+| `NOTIFICATION_SOURCE` | valor gravado em `source` (padrão `lambda-local` no runner) |
 
 ### AWS local no Docker Compose
 
@@ -233,9 +236,23 @@ Abra `$BASE`.
 2. Adicione jogos ao carrinho e revise em `/cart`, ou use **Comprar agora**. Os dois caminhos passam por `/checkout`, que mostra cada item e o total em BRL e USD.
 3. Acompanhe o pedido. O status vai de `Pending` a `Paid` ou `Failed` em tempo real (Server-Sent Events), e um QR code PIX aparece quando há um gateway PIX real.
 4. Avalie um jogo em `/catalog/:id`: de 1 a 5 estrelas e um comentário. A avaliação mostra o autor e o selo *Comprou este jogo* ou *Não comprou este jogo*. O catálogo ordena por nota e filtra por nota mínima.
-5. Como admin, explore a lista de pedidos (com detalhe por pedido), *Eventos do Sistema* (`/admin/events`, com filtros e o payload JSON de cada linha), *Gerenciar Jogos* (`/admin/games`), a moderação de avaliações (pede critério e motivo) e *Saúde do Sistema* (`/admin/system`).
+5. Como admin, explore a lista de pedidos (com detalhe por pedido), *Eventos do Sistema* (`/admin/events`, com as abas *Eventos gerais* e *Notificações*, filtros e o payload JSON de cada linha), *Gerenciar Jogos* (`/admin/games`), a moderação de avaliações (pede critério e motivo) e *Saúde do Sistema* (`/admin/system`).
 6. Alterne o idioma no cabeçalho. Em português os preços aparecem em BRL; em inglês, em USD convertido pela cotação ao vivo (e em BRL se a cotação estiver fora do ar). Carrinho, checkout e pedido mostram as duas moedas.
-7. Em *Eventos do Sistema* e no detalhe do pedido, veja o selo **Processado por** de cada notificação: *Local (cluster)* ou *AWS Lambda*. Troque o modo (passo 5), faça uma nova compra e compare.
+7. Em *Eventos do Sistema* → *Notificações*, há uma sub-aba por fonte: *Processamento local*, *Lambda local* e *AWS Lambda* (`/admin/events?tab=notifications&source=local|lambda-local|lambda`). Cada uma lista só a sua fonte; uma que não pode ser lida explica o motivo e o que verificar (tabela abaixo). A aba que recebe as novas notificações no modo atual abre primeiro, e uma fonte que só tem histórico avisa. Troque o modo (passo 5), faça uma nova compra e compare as abas.
+
+### O que a aba de uma fonte indisponível diz
+
+Cada sub-aba mostra o estado da fonte (um ponto verde, cinza ou vermelho) e, se ela não pode ser lida, o motivo (`reason`) e o que verificar:
+
+| Motivo | Quando acontece | O que verificar |
+|---|---|---|
+| `not-configured` | a instalação não tem os valores da fonte | Lambda local: `global.aws.local.enabled=true` (Compose: `make local-aws`). AWS Lambda: `global.aws.notificationsTable` e `aws.reader.*`. Processamento local: valores `postgres.*` e o secret `postgres-credentials` |
+| `unreachable` | sem resposta em 3 s | pods `postgres`, `dynamodb-local`, `elasticmq`, `notifications-function-local` (`kubectl -n fiap-games get pods`); na AWS, rede de saída do cluster e região `us-east-2` |
+| `access-denied` | credenciais recusadas | `aws.reader.*` e a permissão `dynamodb:Query` do usuário reader; senha do role de notificações; depois, `rollout restart` do `notifications-api` |
+| `table-missing` | a tabela ou o schema não existe | o runner cria a tabela ao subir (o pod só fica pronto depois); o deploy do stack na AWS; os logs do `notifications-api` para as migrações |
+| `error` | outro erro | logs do `notifications-api` |
+
+A mesma informação está em `GET /api/notifications/admin/sources` (campos `state`, `reason`, `detail` e `processing`), e `scripts/smoke.sh` confere as três fontes no passo *Notification sources*.
 
 ### Ver as notificações processadas pela função
 
@@ -382,8 +399,9 @@ sam delete --stack-name fiap-games-notifications   # só se implantou a Lambda; 
 | `postgres` ou `mongo` em crash-loop com `could not signal for checkpoint: Permission denied` | Instale com `--set global.appArmorUnconfined=true` (passo 3) |
 | `notifications-api` em `CreateContainerConfigError` depois de um `helm upgrade` | O `--reuse-values` ignora valores novos. Use `--reset-then-reuse-values` |
 | `notifications-api` não conecta no Postgres (`password authentication failed` para `notifications_role`) | O role só é criado na primeira subida do banco. Recrie o volume do Postgres |
-| `helm upgrade` com `global.aws.local.enabled=true` falha | A AWS local não combina com `global.aws.queueUrl`, `aws.bridge.*` ou `aws.reader.*`: use uma forma ou a outra |
-| `global.aws.local.enabled=true` e nada da AWS local sobe | A AWS local só é criada com `global.notifications.processor` em `lambda` ou `both` |
+| `helm upgrade` falha com `lambdaTarget=local` | O alvo `local` exige `global.aws.local.enabled=true` |
+| Troquei o modo ou os valores da AWS e as notificações continuam indo para o lugar antigo | ConfigMap e Secret mudados não reiniciam os pods: `kubectl -n fiap-games rollout restart deploy/sqs-bridge deploy/notifications-api` |
+| A aba *Lambda local* perdeu os registros | O DynamoDB Local guarda tudo em memória: reiniciar ou recriar o pod `dynamodb-local` esvazia |
 | No modo `lambda`, nenhuma notificação aparece | Veja o runner (`kubectl logs deploy/notifications-function-local`), o `sqs-bridge` e a DLQ. Na AWS, os CloudWatch Logs da função |
 | Mudei o código de um serviço e a tela não mudou | A imagem em uso é a do GHCR. Publique (o CI constrói) e rode `kubectl rollout restart deploy/<serviço>`. No k3s, para testar uma imagem local: `docker save <imagem> \| sudo k3s ctr images import -` com `--set <serviço>.image.tag=<tag> --set <serviço>.image.pullPolicy=Never` |
 | `ImagePullBackOff` com `denied` que persiste por vários minutos | O pacote no GHCR ficou privado (GitHub → Packages → Change visibility → Public) ou o cluster não alcança `ghcr.io` |

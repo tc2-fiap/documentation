@@ -114,9 +114,9 @@ O `users-api` cria uma conta `Admin` na subida, com a senha vinda de um Secret; 
 A visão de auditoria é composta na tela de admin; nenhuma consulta junta schemas.
 
 - **Por pedido:** quatro endpoints de admin, um por serviço, cada um com o dado real do próprio serviço. Diagrama: [trilha de auditoria](../diagrams/audit-trail.md).
-- **De todo o sistema:** a página `/admin/events` filtra por origem, tipo, categoria e data, também a partir de endpoints "listar tudo" de cada serviço. Diagrama: [eventos do sistema](../diagrams/system-events.md). Só o `users-api` precisou de uma tabela nova (`UserEvent`).
+- **De todo o sistema:** a página `/admin/events` tem duas abas. *Eventos gerais* filtra por origem, tipo, categoria e data a partir de endpoints "listar tudo" de `users-api`, `orders-api` e `payments-api`. *Notificações* tem uma sub-aba por fonte (processamento local, Lambda local e AWS Lambda). Diagrama: [eventos do sistema](../diagrams/system-events.md). Só o `users-api` precisou de uma tabela nova (`UserEvent`).
 
-A `UserProjection` existe porque o `PaymentProcessedEvent` traz só um `UserId` e o envio precisa do e-mail. Cada notificação guarda o `source` (`local`, `lambda` ou `lambda-local`), e as telas mostram um selo e um filtro "Processado por".
+A `UserProjection` existe porque o `PaymentProcessedEvent` traz só um `UserId` e o envio precisa do e-mail. Cada notificação guarda o `source` (`local`, `lambda` ou `lambda-local`), e a resposta da API traz também a `origin`: `notifications-api` para `local` e `notifications-function` para as duas Lambdas. A tela mostra o selo "Processado por" e lista cada fonte na sua aba.
 
 ## 7. Qualidade
 
@@ -159,7 +159,18 @@ O runner executa o mesmo código da `Function`. Ele faz long poll na fila, entre
 | `EMAIL_PROVIDER` | `console` (padrão) ou `resend` |
 | `NOTIFICATION_SOURCE` | valor gravado em `source` (padrão `lambda-local` no runner; a `Function` grava `lambda` quando a variável não existe) |
 
-Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam credenciais fictícias. Misturar o modo local com `global.aws.queueUrl` ou `aws.*` reais faz o chart recusar a instalação.
+Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam credenciais fictícias.
+
+**Processar e listar são configurações separadas.** O Helm define por onde passam as novas notificações: `global.notifications.processor` (`local`, `lambda` ou `both`) e `global.notifications.lambdaTarget` (`aws`, `local` ou `auto`; `auto` escolhe `local` quando `global.aws.local.enabled=true` e não há `global.aws.queueUrl`). A leitura não depende disso: cada fonte configurada é listável na sua aba. O `notifications-api` lê o Postgres sempre que tem o schema configurado, o DynamoDB Local quando `global.aws.local.enabled=true` e o DynamoDB da AWS quando `global.aws.notificationsTable` e `aws.reader.*` estão definidos. As duas pilhas podem coexistir, e `lambdaTarget=local` exige `global.aws.local.enabled=true`.
+
+| Variável do `notifications-api` | Para quê |
+|---|---|
+| `Notifications__Processor` | quem processa: `local`, `lambda` ou `both` |
+| `Notifications__LambdaTarget` | qual Lambda recebe as novas: `aws` ou `local` (vazio escolhe a que estiver configurada) |
+| `Dynamo__NotificationsTable`, `Dynamo__Region` | DynamoDB na AWS (fonte `lambda`), com as chaves do usuário reader |
+| `DynamoLocal__ServiceUrl`, `DynamoLocal__NotificationsTable` | DynamoDB Local (fonte `lambda-local`) |
+
+`GET /api/notifications/admin/sources` informa, por fonte, `state`, `reason`, `detail` e `processing`; `GET /api/notifications/admin?source=` lista uma fonte (409 se não configurada, 503 se não legível). Detalhes em [eventos do sistema](../diagrams/system-events.md).
 
 ### Pods
 
