@@ -66,7 +66,7 @@ kubectl get nodes                                                               
 
 O k3s instala o Traefik, que ocupa a porta 80. Por isso o gateway é publicado como `nodePort`, em **`http://localhost:30080`**. O k3s aplica `NetworkPolicy` sozinho; não há passo de CNI. Dois cuidados:
 
-- **AppArmor empilhado** (visto no Ubuntu 26.04, kernel 7.0): `postgres` e `mongo` entram em crash-loop com `could not signal for checkpoint: Permission denied`. Instale com `--set global.appArmorUnconfined=true`, que roda só esses dois pods sem o perfil. Para testar o seu host: `kubectl run t --image=alpine --rm -it --restart=Never -- sh -c 'sleep 9 & kill $!'`.
+- **AppArmor empilhado** (visto no Ubuntu 26.04, kernel 7.0): `postgres` e `mongo` entram em crash-loop com `could not signal for checkpoint: Permission denied`, e os serviços .NET caem de vez em quando com saída 139 (o AppArmor nega o sinal que o runtime envia entre as próprias threads; o `journalctl -k` mostra `apparmor="DENIED" operation="signal"` e `general protection fault` em `dotnet`). Instale com `--set global.appArmorUnconfined=true`, que roda sem o perfil o `postgres`, o `mongo`, os seis serviços .NET, o `sqs-bridge` e o runner da Lambda local (seccomp, root-fs somente leitura e usuário não-root continuam). Para testar o seu host: `kubectl run t --image=alpine --rm -it --restart=Never -- sh -c 'sleep 9 & kill $!'`.
 - **Cloudflare WARP**: conectado, ele leva o tráfego da rede dos pods (`10.42.0.0/16`) para o túnel e os pods deixam de responder (`no route to host`). Desconecte com `warp-cli disconnect`.
 
 ### Docker Compose
@@ -396,7 +396,7 @@ sam delete --stack-name fiap-games-notifications   # só se implantou a Lambda; 
 | `helm install` falha listando segredos ausentes | Rode `scripts/gen-secrets.sh` e passe `-f secrets.local.yaml` |
 | `curl $BASE/...` dá connection refused | O Kong ainda não está pronto (`kubectl get pods -n fiap-games -l app=kong`). No k3s a URL é `http://localhost:30080`; no kind, o cluster precisa ter sido criado com `kind/cluster-config.yaml` |
 | No k3s, os pods ficam sem resposta (`no route to host`) | O Cloudflare WARP está conectado: `warp-cli disconnect` |
-| `postgres` ou `mongo` em crash-loop com `could not signal for checkpoint: Permission denied` | Instale com `--set global.appArmorUnconfined=true` (passo 3) |
+| `postgres` ou `mongo` em crash-loop com `could not signal for checkpoint: Permission denied`, ou um serviço .NET que reinicia sozinho com `Exit Code: 139` (`kubectl -n fiap-games describe pod`) | Instale com `--set global.appArmorUnconfined=true` (passo 3); num cluster já instalado, `helm upgrade fiap-games . --reset-then-reuse-values --set global.appArmorUnconfined=true`. Confirme no kernel: `journalctl -k | grep -E 'apparmor="DENIED"|general protection'` |
 | `notifications-api` em `CreateContainerConfigError` depois de um `helm upgrade` | O `--reuse-values` ignora valores novos. Use `--reset-then-reuse-values` |
 | `notifications-api` não conecta no Postgres (`password authentication failed` para `notifications_role`) | O role só é criado na primeira subida do banco. Recrie o volume do Postgres |
 | `helm upgrade` falha com `lambdaTarget=local` | O alvo `local` exige `global.aws.local.enabled=true` |
