@@ -40,6 +40,6 @@ sequenceDiagram
         R->>B: PaymentProcessedEvent
         B->>L: via SQS, na AWS ou no ElasticMQ (entrega pelo menos uma vez)
         L->>L: consulta UserProjection (DynamoDB), put condicional por OrderId
-        L->>L: envia confirmação ou aviso de falha e grava no DynamoDB (source = lambda; lambda-local no runner local)
+        L->>L: envia confirmação ou aviso de falha e grava no DynamoDB (source = lambda, ou lambda-local no runner local)
     end
 ```

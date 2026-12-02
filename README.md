@@ -45,7 +45,8 @@ As notificações têm três formas de rodar, escolhidas por configuração:
 | Diagnosticar o `kind` que não sobe | [`KIND_STARTUP_FAILURE.md`](technical-assessment/KIND_STARTUP_FAILURE.md) |
 | Ver conceitos e armadilhas encontrados na construção | [`DISCOVERIES.md`](discovers/DISCOVERIES.md) |
 | Ver o que vem depois | [`next-phase.md`](next-phase/next-phase.md) |
-| Ver como as funcionalidades de terceiros foram integradas | [`features/`](features/) |
+| Ver cada funcionalidade nova da Fase 3 (como funciona, como ver, como configurar) | [`features/`](features/README.md) |
+| Ver como as APIs de terceiros foram integradas (cotação e pagamentos) | [`quotation-feature.md`](features/quotation-feature.md) e [`payment-gateway-simulate.md`](features/payment-gateway-simulate.md) |
 
 ## Repositórios
 

@@ -45,7 +45,7 @@ flowchart LR
     Catalog --> Postgres
     Orders --> Postgres
     Payments --> Postgres
-    Notifications -->|"só local ou both"| Postgres
+    Notifications -->|"lê sempre; grava só em local ou both"| Postgres
 
     Mongo[("MongoDB\navaliações")]:::novo
     Redis[("Redis\ncache")]:::novo
@@ -71,7 +71,7 @@ flowchart LR
     Bridge -.-> SQS
     SQS -.-> Lambda
     Lambda --> Dynamo
-    Notifications -.->|"lê, em lambda ou both"| Dynamo
+    Notifications -.->|"lê cada DynamoDB configurado"| Dynamo
 ```
 
 ## Tabela da diferença
@@ -87,7 +87,7 @@ flowchart LR
 | Notificações | `notifications-api` consome o evento, envia e grava no Postgres | **escolha por configuração** (`local`, `lambda` ou `both`); cada notificação traz o `source` (`local`, `lambda` ou `lambda-local`) | [`notification-modes.md`](notification-modes.md) |
 | Serverless | não existia | **função** acionada por **SQS**, gravando no **DynamoDB**; o `sqs-bridge` leva os eventos do RabbitMQ à fila. Roda na AWS (Lambda, us-east-2) ou localmente (ElasticMQ, DynamoDB Local e o runner `notifications-function-local`) | `notifications-function/`, `sqs-bridge/` |
 | Segredos e sessão | valores de exemplo no repositório, HS256, token no navegador | nenhum segredo no repositório (`scripts/gen-secrets.sh`), RS256, cookie `HttpOnly; SameSite=Strict` com proteção contra CSRF, TLS opcional no Kong | `orchestration/scripts/`, `values.yaml` |
-| NetworkPolicies | 4 | 12 de entrada e 2 de saída (mais 2 no modo AWS local) | `orchestration/templates/network-policy.yaml` |
+| NetworkPolicies | 5, todas de entrada | 12 de entrada e 2 de saída (mais 2 no modo AWS local) | `orchestration/templates/network-policy.yaml` |
 | Testes | unitários | + integração com Postgres, MongoDB, DynamoDB Local e ElasticMQ reais e `scripts/smoke.sh` de ponta a ponta | `scripts/test-all.sh`, `scripts/smoke.sh` |
 | Onde roda | só kind | qualquer Kubernetes (k3s verificado) ou Docker Compose | `orchestration/compose/`, `values.yaml` |
 | Pods | 9 | 14 no padrão (`local`); 15 com `lambda` ou `both` na AWS real; 18 com a AWS local | `orchestration/Chart.yaml` |

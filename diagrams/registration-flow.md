@@ -35,7 +35,7 @@ sequenceDiagram
         L->>D: put condicional da chave de dedupe ("user-created:{UserId}")
         alt primeira entrega
             L->>L: envia e-mail de boas-vindas (console ou Resend)
-            L->>D: grava a notificação (source = lambda; lambda-local no runner local)
+            L->>D: grava a notificação (source = lambda, ou lambda-local no runner local)
         else reentrega
             L-->>L: ignora — já enviado
         end

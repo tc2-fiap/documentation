@@ -210,6 +210,8 @@ make local-aws      # sobe o sistema e o perfil local-aws, com NOTIFICATIONS_PRO
 
 Para usar `both`, defina `NOTIFICATIONS_PROCESSOR=both` antes do comando e confira com `EXPECT_NOTIFICATIONS=both-local`.
 
+No Compose, o destino do `sqs-bridge` é dado por `SQS_QUEUE_URL` (e `SQS_SERVICE_URL`, para o emulador). O `make local-aws` exporta esses valores para o ElasticMQ, mais `DYNAMO_LOCAL_URL`, `DYNAMO_LOCAL_TABLE` e `NOTIFICATIONS_LAMBDA_TARGET=local`; as duas últimas fazem a aba *Lambda local* ler o DynamoDB Local e ficar marcada como a que recebe. Para listar também a AWS real, preencha no `compose/.env` `NOTIFICATIONS_TABLE`, `AWS_REGION` e as chaves `READER_AWS_*`: a aba *AWS Lambda* passa a ler a tabela real, como história, enquanto as novas continuam indo para o ElasticMQ.
+
 ### Lambda na AWS
 
 Implante a função, crie as duas chaves de acesso e passe os valores ao chart: o passo a passo está em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md). Depois, `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh <url>` confere a cadeia. No Compose, as mesmas informações vão no `compose/.env` (`SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE`, `AWS_REGION` e as chaves `BRIDGE_AWS_*` e `READER_AWS_*`; veja o `.env.example`) e o comando é `docker compose --profile aws up -d`.

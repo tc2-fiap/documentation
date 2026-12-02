@@ -712,10 +712,26 @@ Who processes the welcome and purchase notifications is one setting, `global.not
     When the processor is neither local, lambda nor both
     Then the chart fails to render and the service refuses to start, naming the setting
 
-  Scenario: The Lambda path needs its AWS values
-    Given the processor is lambda or both
-    When the queue URL, table name or access keys are missing
+  Scenario: The Lambda target decides which stack receives the new notifications
+    Given the processor is lambda or both, and both the local stack and the AWS settings are configured
+    When global.notifications.lambdaTarget is "aws"
+    Then the sqs-bridge sends to the queue on AWS and the AWS Lambda tab is the one marked as receiving
+    And the local Lambda tab stays listable and is marked as history only
+    And with lambdaTarget "local" the roles are swapped
+    And with "auto" the target is local when global.aws.local.enabled is true and no global.aws.queueUrl is given, aws otherwise
+
+  Scenario: The history of the local Lambda survives a restart
+    Given the local stack runs and the local Lambda has processed notifications
+    When the dynamodb-local pod is deleted and recreated
+    Then the same notifications are listed again on the local Lambda tab
+    And the runner does not recreate tables that already exist
+
+  Scenario: The AWS values are required only for what is used on AWS
+    Given the processor is lambda or both and the target is aws
+    When global.aws.queueUrl or the aws.bridge keys are missing
     Then the chart fails to render, saying which value is missing
+    And a global.aws.notificationsTable without the aws.reader keys also fails to render
+    But with the target local no AWS value is needed
 ```
 
 ## Feature: Game reviews in the frontend (Phase 3)

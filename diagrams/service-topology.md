@@ -39,17 +39,21 @@ flowchart LR
     Catalog --> Postgres
     Orders --> Postgres
     Payments --> Postgres
-    Notifications -->|"só no processador local ou both"| Postgres
+    Notifications -->|"lê sempre (fonte local); grava só no processador local ou both"| Postgres
 
-    RabbitMQ -.->|"processador lambda ou both"| Bridge["sqs-bridge"]
-    Bridge -.-> SQS[("SQS\nAWS ou ElasticMQ")]
-    SQS -.-> Lambda["notifications-function\nLambda na AWS ou runner local"]
-    Lambda --> Dynamo[("DynamoDB\nAWS ou DynamoDB Local")]
-    Notifications -.->|"leitura, só em lambda ou both"| Dynamo
+    RabbitMQ -.->|"processador lambda ou both"| Bridge["sqs-bridge\nenvia ao alvo (lambdaTarget)"]
+    Bridge -.->|"alvo aws"| SQSAws[("SQS na AWS")]
+    Bridge -.->|"alvo local"| SQSLocal[("ElasticMQ")]
+    SQSAws -.-> LambdaAws["notifications-function\n(AWS Lambda)"]
+    SQSLocal -.-> Runner["notifications-function-local\n(runner)"]
+    LambdaAws --> DynamoAws[("DynamoDB na AWS")]
+    Runner --> DynamoLocal[("DynamoDB Local\n(em volume)")]
+    Notifications -.->|"lê, se configurado (fonte lambda)"| DynamoAws
+    Notifications -.->|"lê, se configurado (fonte lambda-local)"| DynamoLocal
 
     Prometheus["Prometheus"] -.->|"raspa /metrics"| Users
     Prometheus -.->|"raspa /metrics"| Catalog
     Grafana -.-> Prometheus
 ```
 
-As avaliações do catálogo (nota recalculada por evento, etiqueta de compra, nomes dos autores) estão em [`review-flow.md`](review-flow.md). O desenho mostra todos os caminhos ao mesmo tempo; quais existem em um cluster depende de `global.notifications.processor` e de `global.aws.local.enabled` ([modos de notificação](notification-modes.md)). Sem a parte serverless o sistema tem 14 pods; com a AWS real, 15; com a AWS local (ElasticMQ, DynamoDB Local e o runner, além do `sqs-bridge`), 18.
+As avaliações do catálogo (nota recalculada por evento, etiqueta de compra, nomes dos autores) estão em [`review-flow.md`](review-flow.md). O desenho mostra todos os caminhos ao mesmo tempo; quais existem em um cluster depende de `global.notifications.processor`, de `global.notifications.lambdaTarget` e de `global.aws.local.enabled` ([modos de notificação](notification-modes.md)). Sem a parte serverless o sistema tem 14 pods; com a AWS real, 15; com a AWS local, 18 (o ElasticMQ, o DynamoDB Local e o runner sobem sempre que `global.aws.local.enabled=true`; o `sqs-bridge`, só quando o processador é `lambda` ou `both`).

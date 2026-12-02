@@ -159,7 +159,7 @@ O runner executa o mesmo código da `Function`. Ele faz long poll na fila, entre
 | `EMAIL_PROVIDER` | `console` (padrão) ou `resend` |
 | `NOTIFICATION_SOURCE` | valor gravado em `source` (padrão `lambda-local` no runner; a `Function` grava `lambda` quando a variável não existe) |
 
-Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam credenciais fictícias.
+Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam credenciais fictícias. O DynamoDB Local grava em um volume (`dynamodb-local-data`, `awsLocal.dynamodbStorage`; volume nomeado no Compose), então o que a Lambda local processou sobrevive a reiniciar o pod; só se perde se o volume for apagado (`helm uninstall`).
 
 **Processar e listar são configurações separadas.** O Helm define por onde passam as novas notificações: `global.notifications.processor` (`local`, `lambda` ou `both`) e `global.notifications.lambdaTarget` (`aws`, `local` ou `auto`; `auto` escolhe `local` quando `global.aws.local.enabled=true` e não há `global.aws.queueUrl`). A leitura não depende disso: cada fonte configurada é listável na sua aba. O `notifications-api` lê o Postgres sempre que tem o schema configurado, o DynamoDB Local quando `global.aws.local.enabled=true` e o DynamoDB da AWS quando `global.aws.notificationsTable` e `aws.reader.*` estão definidos. As duas pilhas podem coexistir, e `lambdaTarget=local` exige `global.aws.local.enabled=true`.
 
@@ -178,7 +178,8 @@ Em `global.aws.local.enabled=true` não há chaves AWS: os emuladores aceitam cr
 |---|---|
 | `local` | 14: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, Kong, os seis serviços e o frontend |
 | `lambda` ou `both` na AWS real | 15 (acrescenta o `sqs-bridge`) |
-| `lambda` ou `both` com AWS local | 18 (acrescenta `sqs-bridge`, ElasticMQ, DynamoDB Local e o runner) |
+| `global.aws.local.enabled=true` | +3 (ElasticMQ, DynamoDB Local e o runner), qualquer que seja o processador, para a aba da Lambda local poder listar |
+| `lambda` ou `both` com AWS local | 18 (os 14, o `sqs-bridge` e os 3 da pilha local) |
 
 ### Roteamento do gateway
 
@@ -210,7 +211,7 @@ Cada repositório tem um `.github/workflows/ci.yml` com `build-and-test` (com co
 
 ## 9. O que mudou da Fase 2 para a Fase 3
 
-A Fase 2 entregou os microsserviços com nginx-ingress, Postgres, RabbitMQ e notificações processadas dentro do cluster (9 pods, só em kind). A Fase 3 acrescentou o que segue; o desenho da diferença está em [`evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md).
+A Fase 2 entregou os microsserviços com nginx-ingress, Postgres, RabbitMQ e notificações processadas dentro do cluster (9 pods, só em kind). A Fase 3 acrescentou o que segue; o desenho da diferença está em [`evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md). Cada funcionalidade nova tem seu documento em [`features/`](../features/README.md).
 
 | Item | Fase 2 | Fase 3 | Por quê |
 |---|---|---|---|
@@ -223,7 +224,6 @@ A Fase 2 entregou os microsserviços com nginx-ingress, Postgres, RabbitMQ e not
 | Observabilidade | logs | **Prometheus e Grafana**, `/metrics` em `users-api` e `catalog-api`, dashboard provisionado | latência, volume e erros em tempo real |
 | Segredos | valores de exemplo no repositório | nenhum segredo no repositório; geração local e instalação que recusa o que falta | não publicar credenciais |
 | Sessão e JWT | HS256 com segredo compartilhado, token no navegador | **RS256** (só o `users-api` assina) e sessão em cookie `HttpOnly; SameSite=Strict` com proteção contra CSRF; TLS opcional | um serviço comprometido não forja tokens, e um script injetado não lê o token |
-| Rede | 4 políticas | 12 de entrada e 2 de saída | os novos serviços e o controle de para onde cada pod pode ir |
+| Rede | 5 políticas, todas de entrada | 12 de entrada e 2 de saída | os novos serviços e o controle de para onde cada pod pode ir |
 | Testes | unitários com repositório mockado | + integração com Postgres, MongoDB, DynamoDB Local e ElasticMQ reais, e o `smoke.sh` de ponta a ponta | provar constraints, índices e consultas contra os bancos de verdade |
-| Painel de saúde | não existia | **`platform-api`** lista pods pela API do Kubernetes (RBAC restrito) | o admin ver o estado do sistema |
 | Onde roda | só kind | qualquer Kubernetes (k3s verificado) ou Docker Compose | o kind é instável em algumas máquinas |

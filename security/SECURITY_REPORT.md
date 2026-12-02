@@ -59,7 +59,7 @@
 ## 5. Abertos
 
 - ~~Grafana público com a senha de desenvolvimento conhecida~~ **resolvido pela fase 3**: não há mais senha de desenvolvimento, e `security-test.sh` confirma que a antiga é recusada.
-- **Reinícios inexplicados do `users-api`** (código 139). O log do kernel mostra `abort()` chamado numa thread do pool do .NET (instrução `hlt` em `abort()` de `libc`), sem mensagem em stderr. Não foi reproduzido em 28 chamadas sequenciais nem durante o teste dinâmico, e 0 reinícios nas últimas execuções. Pode ser uma interação kernel 7.0, glibc e .NET desta máquina; **não foi provado**. Se for provocável por um cliente, é negação de serviço.
+- ~~Reinícios inexplicados do `users-api` (código 139)~~ **causa encontrada, mitigada pela chave `global.appArmorUnconfined`** ([`notes.md`](../spec/notes.md) 120). O `journalctl -k` registra, no instante da queda, `apparmor="DENIED" operation="signal" signal=rtmin` seguido de `general protection fault` em `libc`: o perfil AppArmor empilhado deste nó (Ubuntu 26.04, kernel 7.0, k3s) nega o sinal que o .NET envia entre as próprias threads para pausar o GC. Não é provocável por um cliente (o pod caiu também sem tráfego), então não é negação de serviço. Com a chave ligada nos serviços .NET, 12 rodadas do `smoke.sh` (60/60) não geraram nenhuma queda nem negativa nova no kernel; a confirmação definitiva é observar por mais tempo (`journalctl -k | grep -E 'apparmor="DENIED"|general protection'`). Antes da correção, o histórico do kernel mostrava 335 quedas do `dotnet` em um único boot do cluster.
 
 ## 6. Fase 3: mudanças de design (feitas)
 

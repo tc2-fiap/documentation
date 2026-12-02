@@ -2,14 +2,14 @@
 
 Pending work — planned, not built. Everything else in this repo documents the system as it actually runs today (`kind`/k3s, `http://localhost`, generated local secrets, a single `Admin` role); this file is the opposite: what's decided-but-not-started for whatever comes after it. English only, same as `../features/` and `../spec/` — this is engineering/planning material, not reader-facing narrative, so it doesn't get a `.pt-BR` pair.
 
-When a piece of this actually ships, it moves the same way `../features/` already works: this file gets a `**Status:**` banner updated in place for that section, and a new dated entry goes into [`../spec/notes.md`](../spec/notes.md) with what was actually decided at build time (which may differ from what's sketched here) — this file is a starting point for that work, not a spec frozen in advance of it.
+When a piece of this actually ships, it is documented in [`../features/`](../features/README.md) and this file gets a `**Status:**` banner updated in place for that section, and a new dated entry goes into [`../spec/notes.md`](../spec/notes.md) with what was actually decided at build time (which may differ from what's sketched here) — this file is a starting point for that work, not a spec frozen in advance of it.
 
 ## Priority order
 
 1. **Payments and email: go live** — both already built, just not turned on for real.
 2. **Production deployment** — the payments/email webhook path depends on this one's TLS/domain work.
 3. **Manager/Admin role split** — planned, not sequenced against the two above yet.
-4. **Everything else** — see the scratch list at the end.
+4. **Everything else** — see the scratch list at the end, and [`mediatr-events.md`](mediatr-events.md), an unbuilt idea for in-process events (moved here from `features/`, which now documents only what exists).
 
 ---
 

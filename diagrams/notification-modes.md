@@ -47,7 +47,7 @@ O admin mostra o selo como **Local (cluster)**, **AWS Lambda** ou **Lambda local
 | AWS local | Helm: `--set global.notifications.processor=lambda --set global.aws.local.enabled=true` (alvo `local`)<br>Compose: `make local-aws` | `sqs-bridge`, ElasticMQ, DynamoDB Local e `notifications-function-local` (grava `source = lambda-local`) |
 | AWS real (us-east-2) | Helm: `global.aws.queueUrl`, `global.aws.notificationsTable`, `global.aws.region`, `aws.bridge.*`, `aws.reader.*`<br>Compose: `docker compose --profile aws up` com as variáveis do `.env` | `sqs-bridge` no cluster; SQS, Lambda e DynamoDB na AWS (grava `source = lambda`) |
 
-O runner cria a fila `fiap-notifications`, a fila de mensagens mortas `fiap-notifications-dlq` e as tabelas `fiap-notifications` e `fiap-user-projections` quando sobe. Uma mensagem que a função não consegue tratar volta à fila depois do tempo de visibilidade e, no quinto recebimento, vai para a fila de mensagens mortas. As variáveis do runner estão em [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) §8.
+O DynamoDB Local grava em disco (volume `dynamodb-local-data`), por isso o histórico da aba *Lambda local* sobrevive a reiniciar o pod; o runner só cria as tabelas que faltam. O runner cria a fila `fiap-notifications`, a fila de mensagens mortas `fiap-notifications-dlq` e as tabelas `fiap-notifications` e `fiap-user-projections` quando sobe. Uma mensagem que a função não consegue tratar volta à fila depois do tempo de visibilidade e, no quinto recebimento, vai para a fila de mensagens mortas. As variáveis do runner estão em [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md) §8.
 
 ## Processar e listar são coisas separadas
 
