@@ -157,7 +157,7 @@ A função pode rodar de duas formas, com o mesmo código e o mesmo contrato:
 | Forma | O que sobe | Configuração |
 |---|---|---|
 | **AWS local** | ElasticMQ (SQS), DynamoDB Local e o runner `notifications-function-local`, dentro do cluster ou do Compose | Helm: `global.aws.local.enabled=true`. Compose: `make local-aws` |
-| **AWS** | Lambda, SQS e DynamoDB na conta AWS (us-east-2) | `global.aws.queueUrl`, `global.aws.notificationsTable`, `aws.bridge.*` e `aws.reader.*` (veja o passo a passo da AWS) |
+| **AWS** | Lambda, SQS e DynamoDB na conta AWS (us-east-2) | `global.aws.queueUrl`, `global.aws.notificationsTable`, `aws.bridge.*` e `aws.reader.*` (passo a passo em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md)) |
 
 Toda notificação tem um **`source`** (`local` ou `lambda`). Na área de admin ele aparece como o selo **Processado por**, como filtro em *Eventos do Sistema* e no detalhe de cada pedido.
 
