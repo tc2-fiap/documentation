@@ -4,6 +4,8 @@ Gherkin scenarios describing the observable, cross-service behavior of the distr
 
 Per-service CRUD/auth behavior (register, login, get/list/update/delete, pagination) already has a proven template in that document — restate it per service when each repo is scaffolded. This file covers what's *new* in the distributed system: event flows crossing service boundaries, order lifecycle, gateway selection, cross-service authorization, and Kubernetes deployment shape.
 
+**Phases.** Every feature whose heading says *(Phase 3)* was added in Phase 3 (gateway, reviews, cache, observability, notifications processor); every other feature is the Phase 2 baseline, unchanged in meaning (the Phase 2 documents are frozen in [`../phase-2/`](../phase-2/README.md)). The one Phase 2 feature Phase 3 reshaped is the notification step of the registration and purchase flows: it now depends on the notifications processor (see *Notifications processor and source (Phase 3)* below).
+
 ---
 
 ## Feature: User registration triggers a welcome notification
@@ -601,9 +603,9 @@ Reviews live in MongoDB; the game stays in PostgreSQL and the review only refere
     And requests without errors show 0%, not "No data"
 ```
 
-## Feature: Serverless notifications (Phase 3, built — not verified on AWS)
+## Feature: Serverless notifications (Phase 3, deployed and verified on AWS)
 
-An AWS Lambda triggered by SQS sends the emails, fed by `sqs-bridge` from RabbitMQ. Nothing is deployed to AWS yet (`notes.md` 104); these scenarios are covered against DynamoDB Local and ElasticMQ in the repos' tests.
+An AWS Lambda triggered by SQS sends the emails, fed by `sqs-bridge` from RabbitMQ. The stack is deployed to AWS (us-east-2) and was verified end to end (`notes.md` 104, 106); the scenarios below are also covered against DynamoDB Local and ElasticMQ in the repos' tests.
 
 ```gherkin
   Scenario: A new user gets a welcome email
@@ -624,4 +626,45 @@ An AWS Lambda triggered by SQS sends the emails, fed by `sqs-bridge` from Rabbit
   Scenario: One bad message does not fail the batch
     Given a batch of ten messages in which one is malformed
     Then only that message is retried, and after the redrive limit it lands in the dead-letter queue
+```
+
+## Feature: Notifications processor and source (Phase 3)
+
+Who processes the welcome and purchase notifications is one setting, `global.notifications.processor` (`Notifications__Processor` in `notifications-api`): `local` (default), `lambda` or `both` (`notes.md` 106). Every notification carries a `source`.
+
+```gherkin
+  Scenario: By default the cluster processes notifications itself
+    Given the processor is local
+    When a user registers and buys a game
+    Then notifications-api records a welcome and a purchase notification in PostgreSQL
+    And each carries source "local"
+    And no sqs-bridge pod exists
+
+  Scenario: The Lambda processes them when so configured
+    Given the processor is lambda and the notifications-function stack is deployed
+    When a user registers and buys a game
+    Then the Lambda records the notifications in DynamoDB with source "lambda"
+    And notifications-api only reads them back, and consumes no UserCreatedEvent or PaymentProcessedEvent
+
+  Scenario: Both processors can run at once, to compare them
+    Given the processor is both
+    When a user registers and buys a game
+    Then the same purchase has two notifications, one with source "local" and one with source "lambda"
+    And the admin list merges them newest first
+    And nothing de-duplicates them across sources
+
+  Scenario: The admin sees who processed each notification
+    Given notifications from both sources exist
+    When an admin opens the system events page or an order's detail
+    Then each notification shows a "processed by" badge
+    And the events page can be filtered by it
+
+  Scenario: A wrong setting is refused instead of silently ignored
+    When the processor is neither local, lambda nor both
+    Then the chart fails to render and the service refuses to start, naming the setting
+
+  Scenario: The Lambda path needs its AWS values
+    Given the processor is lambda or both
+    When the queue URL, table name or access keys are missing
+    Then the chart fails to render, saying which value is missing
 ```

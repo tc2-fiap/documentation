@@ -1,88 +1,123 @@
-[English](GETTING_STARTED.en-US.md) · **Português**
+> **Fase 3 (atual).** Este guia sobe o sistema da Fase 3: pelo `kind`, k3s, minikube ou Docker Compose, com a escolha de quem processa as notificações. O guia da **Fase 2**, que só conhecia o `kind`, está congelado em [`../phase-2/getting-started/GETTING_STARTED.pt-BR.md`](../phase-2/getting-started/GETTING_STARTED.pt-BR.md).
 
 # Primeiros Passos
 
-Suba todo o sistema distribuído em um cluster Kubernetes local, verifique se está saudável e percorra uma compra completa — incluindo a trilha de auditoria de admin — pela linha de comando.
+Suba todo o sistema distribuído localmente, verifique se está saudável e percorra uma compra completa — incluindo a trilha de auditoria de admin e as notificações — pelo navegador e pela linha de comando.
 
-Para entender a arquitetura, veja [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md). Para entender por que ela tem essa forma, veja [`notes.md`](../spec/notes.md) (em inglês).
+Para entender a arquitetura, veja [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md) (e a evolução da Fase 2 para a Fase 3 em [`evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md)). Para entender por que ela tem essa forma, veja [`notes.md`](../spec/notes.md) (em inglês).
 
 ## Pré-requisitos
 
-- **Docker** — o kind roda o cluster como um container.
-- **kind** (Kubernetes in Docker) — o cluster local.
-- **kubectl**
-- **Helm** (v3)
-- **jq** e **curl** — usados no passo a passo abaixo para manter tokens fora do seu histórico do shell de forma visível; não são exigidos pelo sistema em si.
-- **Acesso de saída à internet para `ghcr.io`** — a imagem de cada serviço é puxada do GHCR no momento da instalação (veja o [passo 3](#3-as-imagens-são-puxadas-automaticamente)); o cluster já precisa desse mesmo tipo de acesso para chegar ao Docker Hub para `postgres`/`rabbitmq`, então isso não é uma nova categoria de requisito, só um novo host.
-- **Portas 80 e 443 livres no host** — o passo 2 as mapeia diretamente para o ingress controller; se alguma já estiver ocupada (outro servidor local, um cluster `kind` anterior ainda de pé, etc.), o mapeamento fica silenciosamente sem efeito e tudo que passa por `http://localhost` falha sem erro claro. Verifique antes: `lsof -i :80` / `lsof -i :443` (ou `ss -ltn | grep -E ':80|:443'`) — ambos devem retornar vazio.
+Em todos os caminhos:
 
-Necessário apenas se você também quiser rodar um único serviço de forma independente, sem o cluster inteiro: **.NET 10 SDK**, **Node 22+**, **Docker Compose** (veja o próprio `README.md` daquele repositório).
+- **Docker**.
+- **jq** e **curl** — usados no passo a passo para manter tokens fora do seu histórico do shell de forma visível; não são exigidos pelo sistema em si.
+- **Acesso de saída à internet para `ghcr.io`** — a imagem de cada serviço é puxada do GHCR no momento da instalação (veja o [passo 3](#3-as-imagens-são-puxadas-automaticamente)); o cluster já precisa de acesso parecido ao Docker Hub para `postgres`/`rabbitmq`.
+
+Para rodar em Kubernetes (todos os caminhos, menos o Docker Compose): **kubectl** e **Helm** (v3.14 ou mais novo — o guia usa `--reset-then-reuse-values`), e o cluster do caminho que você escolher no [passo 2](#2-escolher-como-subir).
+
+Necessário só para rodar um único serviço isolado: **.NET 10 SDK**, **Node 22+** e **Docker Compose** (veja o `README.md` daquele repositório). A parte da AWS (notificações por Lambda) é **opcional** e tem o [passo a passo próprio](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md): conta AWS, AWS CLI e SAM CLI.
 
 ## 1. Clonar os repositórios
 
-Este projeto está dividido em nove repositórios independentes no GitHub, sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap) — veja [`../README.pt-BR.md`](../README.pt-BR.md) para a visão completa e o que cada um possui. Para rodar o sistema em si, só oito são necessários: os seis serviços de backend, o `frontend` e o `orchestration` (`documentation` — este repositório — e o `base-project`, o monólito de referência à parte, não fazem parte do sistema em execução).
+O projeto tem dez repositórios de código independentes no GitHub, sob [`github.com/tc2-fiap`](https://github.com/tc2-fiap) — veja [`../README.pt-BR.md`](../README.pt-BR.md) para a visão completa e o que cada um possui. Para rodar o sistema em si são necessários nove: os seis serviços de backend, o `sqs-bridge`, o `frontend` e o `orchestration`. O `notifications-function` (a Lambda) só importa se você for implantar a parte AWS; o `documentation` (este repositório) e o `base-project` (o monólito de referência, à parte) não fazem parte do sistema em execução.
 
-O chart Helm do `orchestration` espera que os outros sete estejam como **diretórios irmãos** no disco — as dependências do seu `Chart.yaml` são caminhos relativos literais (`file://../users-api/k8s`, e assim por diante para cada serviço), não uma busca em um registro. Clone os oito em um diretório pai vazio, mantendo os nomes de pasta padrão que o `git clone` já usa:
+O chart Helm do `orchestration` espera que os outros oito estejam como **diretórios irmãos** no disco — as dependências do seu `Chart.yaml` são caminhos relativos literais (`file://../users-api/k8s`, e assim por diante), não uma busca em um registro. Clone todos em um diretório pai vazio, com os nomes de pasta que o `git clone` já usa:
 
 ```bash
 mkdir fiap-games && cd fiap-games
-for repo in users-api catalog-api orders-api payments-api notifications-api platform-api frontend orchestration; do
+for repo in users-api catalog-api orders-api payments-api notifications-api platform-api sqs-bridge frontend orchestration; do
   git clone https://github.com/tc2-fiap/$repo.git
 done
 ```
 
-Todo comando a partir daqui roda a partir desse diretório pai (o que agora contém os oito como irmãos), a menos que um passo diga o contrário.
+Todo comando a partir daqui roda a partir desse diretório pai, a menos que um passo diga o contrário.
 
-## 2. Criar o cluster
+## 2. Escolher como subir
+
+O chart não depende de um cluster específico. Escolha **um** caminho:
+
+| Caminho | Quando usar | Estado nesta máquina de desenvolvimento |
+|---|---|---|
+| **k3s** | um Kubernetes de verdade, como serviço do host | **verificado**: sistema inteiro, smoke 21/21, NetworkPolicies aplicadas |
+| **Docker Compose** | sem Kubernetes, o mais simples | **verificado**: smoke 21/21; não cobre probes, `securityContext`, NetworkPolicies nem o `platform-api` |
+| **kind** | o caminho original da Fase 2 | **instável**: funcionou numa janela e falha de forma intermitente, sem causa identificada ([relatório](../technical-assessment/KIND_STARTUP_FAILURE.pt-BR.md)) |
+| **minikube** | outro cluster local | **não testado** aqui; a receita está no README do `orchestration` |
+
+As receitas completas de cada um estão em [`orchestration/README.pt-BR.md`](https://github.com/tc2-fiap/orchestration) ("Rodando em um cluster que não seja o kind" e "Rodando sem Kubernetes"). Abaixo, o essencial, e o que mudou em relação à Fase 2.
+
+### k3s
+
+```bash
+curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--write-kubeconfig-mode 644" sh -     # precisa de sudo
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl get nodes                                                                        # espere Ready
+```
+
+O k3s instala o Traefik, que ocupa a porta 80; por isso, aqui, o gateway é publicado como `nodePort` e alcançado em **`http://localhost:30080`** (a variante com `--disable traefik` e `kong.expose.mode=loadBalancer`, em `http://localhost`, está no README do `orchestration` e **não foi verificada**). O k3s aplica `NetworkPolicy` por conta própria: não há passo de Calico. Dois cuidados que nesta máquina foram necessários:
+
+- **AppArmor empilhado** (Ubuntu 26.04, kernel 7.0): `postgres` e `mongo` entram em crash-loop com `could not signal for checkpoint: Permission denied`, porque um processo do contêiner não consegue sinalizar outro. Instale com `--set global.appArmorUnconfined=true` (roda só esses dois pods sem o perfil). Teste o seu host: `kubectl run t --image=alpine --rm -it --restart=Never -- sh -c 'sleep 9 & kill $!'`.
+- **Cloudflare WARP**: se estiver **conectado**, ele joga o tráfego para a rede dos pods (`10.42.0.0/16`) dentro do túnel dele e os pods param de responder (`no route to host`). Desconecte: `warp-cli disconnect`.
+
+### Docker Compose
+
+```bash
+cd orchestration/compose
+make up        # gera a configuração e sobe tudo → http://localhost  (e /grafana)
+make smoke
+make down      # para, mantém os dados   |   make clean  # para e apaga os dados
+```
+
+### kind (o original da Fase 2)
 
 ```bash
 kind create cluster --config orchestration/kind/cluster-config.yaml
 ```
 
-Isso cria um cluster de um nó chamado `fiap-games`, com as portas 80/443 do host mapeadas e o label de nó `ingress-ready` definido, para que o gateway Kong possa se ligar diretamente a essas portas — sem necessidade de `kubectl port-forward` para nada acessado pelo gateway. Também desativa o CNI padrão do `kind` (`networking.disableDefaultCNI` no `cluster-config.yaml`) — o cluster fica sem rede de pods nenhuma por enquanto, e o nó aparece como `NotReady`, até o próximo passo instalar um CNI que realmente aplique os recursos `NetworkPolicy` que este sistema já traz (o CNI padrão do `kind` simplesmente os ignora). Se você não sabe bem o que é um CNI ou por que isso importa, veja a entrada 16 de [`discovers/DISCOVERIES.pt-BR.md`](../discovers/DISCOVERIES.pt-BR.md) — explicado do zero lá, sem repetir aqui.
-
-Instale o Calico — o nó continua `NotReady` e nada mais consegue ser agendado até isso terminar:
+Cria um cluster de um nó chamado `fiap-games`, com as portas 80/443 do host mapeadas e o label `ingress-ready` (para o Kong se ligar a elas) e **sem o CNI padrão** (o `kindnet` ignora `NetworkPolicy`), então o nó fica `NotReady` até você instalar o Calico — veja a entrada 16 de [`discovers/DISCOVERIES.pt-BR.md`](../discovers/DISCOVERIES.pt-BR.md):
 
 ```bash
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.32.2/manifests/v1_crd_projectcalico_org.yaml
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.32.2/manifests/tigera-operator.yaml
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.32.2/manifests/custom-resources.yaml
 kubectl wait --for=condition=ready pod -l k8s-app=calico-node -n calico-system --timeout=180s
+kubectl get nodes        # espere Ready
 ```
 
-O CIDR de pods do `custom-resources.yaml` (`192.168.0.0/16`) precisa bater com o `networking.podSubnet` do `cluster-config.yaml` — os dois já batem, já que este repositório os distribui juntos; só importa se algum dia você editar um sem o outro. Confirme que o nó realmente subiu antes de continuar:
+O CIDR de pods do `custom-resources.yaml` (`192.168.0.0/16`) precisa bater com o `networking.podSubnet` do `cluster-config.yaml`; os dois já batem. Se o `kind create` falhar em "Preparing nodes", é o problema do relatório acima: use k3s ou Compose.
 
-```bash
-kubectl get nodes
-```
+### minikube
 
-Espere `Ready`, não `NotReady` — se ainda estiver `NotReady` depois do `wait` acima ter retornado, algo na instalação do CNI não pegou.
-
-Não há nada a instalar para ingress: o API Gateway (Kong) faz parte do chart Helm do passo 4 e ocupa as portas do host pelo label `ingress-ready` do nó, como um ingress controller faria. Sem controlador separado, sem admission webhook para esperar.
-
-> **Sem usar `kind`?** Os passos 1–2 são específicos do `kind` (a configuração do cluster e a instalação do Calico). Qualquer Kubernetes serve: pule-os, instale com `--set kong.expose.mode=...` para o seu cluster e use `scripts/smoke.sh` para verificar — as receitas para k3s e minikube estão em `orchestration/README.pt-BR.md`, "Rodando em um cluster que não seja o kind".
+`minikube start --cni=calico` e `--set kong.expose.mode=nodePort` — receita completa no README do `orchestration`. **Nunca foi executado** neste projeto.
 
 ## 3. As imagens são puxadas automaticamente
 
-Nada para construir. O `k8s/values.yaml` de cada serviço já aponta para `ghcr.io/tc2-fiap/<nome>:latest` com `imagePullPolicy: Always` — o CI publica uma imagem nova ali a cada commit na `main` de cada repositório (job `docker-build-and-push` no próprio `.github/workflows/ci.yml` daquele repo). O `helm install` do próximo passo puxa as sete direto do GHCR, do mesmo jeito que já puxa as imagens de `postgres`/`rabbitmq` do Docker Hub — sem build local de Dockerfile, sem `kind load docker-image`.
+Nada para construir. O `k8s/values.yaml` de cada serviço já aponta para `ghcr.io/tc2-fiap/<nome>:latest` com `imagePullPolicy: Always` — o CI publica uma imagem nova ali a cada commit na `main` de cada repositório (job `docker-build-and-push` no próprio `.github/workflows/ci.yml` daquele repo). O `helm install` do próximo passo puxa as imagens direto do GHCR, do mesmo jeito que já puxa as imagens de `postgres`/`rabbitmq` do Docker Hub — sem build local de Dockerfile, sem `kind load docker-image`.
 
 Isso significa que o cluster precisa de acesso de saída à internet para `ghcr.io` (o mesmo tipo de acesso que já é necessário para chegar ao Docker Hub em busca de `postgres`/`rabbitmq`, não uma nova categoria de dependência) e, como a tag é flutuante e a política é `Always`, cada (re)início de pod busca de novo o que estiver atualmente na `main` daquele serviço — não existe aqui o atalho "já carregada, pode pular" que `postgres`/`rabbitmq` têm com `IfNotPresent`.
 
-Um `helm install` do zero dispara essas sete buscas de uma vez, sem autenticação (os pacotes são públicos, não há credencial envolvida) — o endpoint de token para pull anônimo do GHCR já foi observado respondendo a uma rajada dessas com um `denied` transitório em uma ou duas imagens, indistinguível à primeira vista de um erro de permissão de verdade. Isso se resolve sozinho: o kubelet tenta de novo o pull com backoff, então um pod que aparece rapidamente como `ImagePullBackOff` logo depois da instalação e se recupera em um minuto ou dois não é um problema real — só trate como um se continuar falhando vários minutos depois (veja a tabela de Solução de problemas abaixo para esse caso).
+Um `helm install` do zero dispara essas buscas (uma por serviço) de uma vez, sem autenticação (os pacotes são públicos, não há credencial envolvida) — o endpoint de token para pull anônimo do GHCR já foi observado respondendo a uma rajada dessas com um `denied` transitório em uma ou duas imagens, indistinguível à primeira vista de um erro de permissão de verdade. Isso se resolve sozinho: o kubelet tenta de novo o pull com backoff, então um pod que aparece rapidamente como `ImagePullBackOff` logo depois da instalação e se recupera em um minuto ou dois não é um problema real — só trate como um se continuar falhando vários minutos depois (veja a tabela de Solução de problemas abaixo para esse caso).
 
 Todo `GET /version` (backends) e a linha do frontend em `AdminSystemHealthPage` mostram o commit exato de onde aquela imagem puxada foi construída — cada Dockerfile calcula isso sozinho (`git rev-parse HEAD` no momento do build, gravado em `/build-info.json`) em vez de receber isso de fora, então o que aparece ali é sempre o que o GHCR publicou mais recentemente para a `main` daquele serviço.
 
 ## 4. Instalar o sistema
 
+(No Docker Compose, o `make up` do passo 2 já fez isto: pule para o [passo 5](#5-verificar).)
+
 ```bash
 cd orchestration
 helm dependency update
+
+# kind:
 helm install fiap-games .
+
+# k3s (gateway em http://localhost:30080; o AppArmor e o WARP estão no passo 2):
+helm install fiap-games . --set kong.expose.mode=nodePort --set global.appArmorUnconfined=true
 ```
 
-`helm dependency update` é obrigatório depois de clonar (ou depois de qualquer alteração em um subchart) — é o que efetivamente resolve as sete dependências `file://../*/k8s` do `Chart.yaml` em `charts/*.tgz` para o Helm instalar.
+`helm dependency update` é obrigatório depois de clonar (ou depois de qualquer alteração em um subchart) — é o que efetivamente resolve as oito dependências `file://../*/k8s` do `Chart.yaml` em `charts/*.tgz` para o Helm instalar.
 
-Isso sobe 14 pods: Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, o API Gateway Kong, os seis serviços de backend sempre ligados (users, catalog, orders, payments, notifications, platform) e o frontend, todos no namespace `fiap-games`, todos acessados pelo único gateway em `http://localhost`.
+Isso sobe **14 pods** com o processador de notificações padrão (`local`): Postgres, RabbitMQ, MongoDB, Redis, Prometheus, Grafana, o API Gateway Kong, os seis serviços de backend sempre ligados (users, catalog, orders, payments, notifications, platform) e o frontend, todos no namespace `fiap-games`, todos acessados pelo único gateway em `http://localhost`.
 
 ## 5. Verificar
 
@@ -104,6 +139,41 @@ kubectl exec -n fiap-games deploy/postgres -- \
 # ERROR: permission denied for schema users
 ```
 
+O teste de fumaça faz a verificação de ponta a ponta de uma vez (regras de JWT do gateway, catálogo e cache Redis, avaliações no MongoDB, Prometheus e Grafana, e uma compra que precisa atravessar o RabbitMQ e terminar `Paid`). Ele só precisa de `bash` e `curl`:
+
+```bash
+cd orchestration
+scripts/smoke.sh http://localhost:30080     # k3s; no kind e no Compose a URL é http://localhost
+# esperado: RESULT: 21 passed, 0 failed
+```
+
+### 5.1 Escolher quem processa as notificações
+
+Uma única configuração, `global.notifications.processor`, decide quem trata as notificações de boas-vindas e de compra (a variável `Notifications__Processor` do `notifications-api`). Detalhes e diagrama em [`notification-modes.md`](../diagrams/notification-modes.md).
+
+| Valor | Quem processa | Pods | Precisa de AWS |
+|---|---|---|---|
+| `local` (padrão) | o próprio `notifications-api`, que grava no Postgres | 14 | não |
+| `lambda` | a AWS Lambda (via `sqs-bridge` e SQS), que grava no DynamoDB | 15 | sim |
+| `both` | os dois, então cada evento gera duas notificações | 15 | sim |
+
+Toda notificação tem um **`source`** (`local` ou `lambda`); no admin ele aparece como o selo **"Processado por"** e como um filtro em *Eventos do sistema*, e no detalhe de cada pedido.
+
+Trocar de modo é outro `helm upgrade` com outro valor. Use `--reset-then-reuse-values` (não `--reuse-values`, que ignora valores novos do chart):
+
+```bash
+helm upgrade fiap-games . --kubeconfig <seu kubeconfig> --reset-then-reuse-values \
+  --set global.notifications.processor=local          # o padrão
+```
+
+Para `lambda` ou `both` é preciso antes implantar a Lambda e passar os valores dela (fila, tabela e as duas chaves de acesso): o passo a passo, em ordem, com o que deu errado no caminho (a região da conta, entre outros), está em [`AWS_DEPLOY_WALKTHROUGH`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md). Para conferir o modo escolhido:
+
+```bash
+EXPECT_NOTIFICATIONS=local|lambda|both scripts/smoke.sh <url do gateway>   # 23 checagens (25 em both)
+```
+
+> **Cluster criado antes do fluxo local voltar:** o script de init do Postgres só roda na primeira subida do banco, então o role `notifications` não existe. Recrie o volume do Postgres ou crie o role à mão (os mesmos comandos de `orchestration/templates/postgres/configmap-init.yaml`).
+
 (A senha do role é `orders-dev-password`, conforme `values.yaml`; o `psql` dentro do pod usa o socket local, então não pede senha.)
 
 ## 6. Passo a passo de demonstração
@@ -111,21 +181,22 @@ kubectl exec -n fiap-games deploy/postgres -- \
 Tudo abaixo passa pela única URL base do gateway — sem port-forward, sem hostname por serviço.
 
 ```bash
-BASE=http://localhost
+BASE=http://localhost        # no k3s: BASE=http://localhost:30080
 ```
 
 ### Pelo navegador
 
 ```bash
-open http://localhost   # ou apenas navegue até lá
+open http://localhost   # (no k3s, http://localhost:30080) ou apenas navegue até lá
 ```
 
-1. Cadastre-se ou faça login com uma das contas semeadas — Admin, pra ver as telas de admin direto, ou Player, pra pular o cadastro. Um botão de login com Google aparece automaticamente só se `Google:ClientId` estiver configurado (`notes.md` 28).
+1. Cadastre-se ou faça login com uma das contas semeadas (credenciais de desenvolvimento, versionadas em `orchestration/values.yaml`: Admin `admin@fiapgames.local` / `Admin-Dev-2026!`, Player `player@fiapgames.local` / `Player-Dev-2026!`) — Admin, pra ver as telas de admin direto, ou Player, pra pular o cadastro. Um botão de login com Google aparece automaticamente só se `Google:ClientId` estiver configurado (`notes.md` 28).
 2. Adicione um ou mais jogos ao carrinho a partir do catálogo e revise em `/cart`, ou use `Comprar agora` direto em um único jogo.
 3. Confirme em `/checkout` — dos dois jeitos você chega na mesma página, antes de qualquer pedido ser de fato criado: uma revisão item a item (capa, título, gênero/plataforma de cada jogo) e o total em BRL e em USD.
 4. Acompanhe a página do pedido: os mesmos itens, uma caixa de status do pedido e do pagamento, o total, e — se um gateway PIX real estiver configurado — um QR code para escanear. A transição `Pending` → `Paid`/`Failed` aparece no instante em que acontece, entregue por uma conexão Server-Sent Events em vez de consultada por polling (`notes.md` 53).
 5. Logado como o admin semeado, explore os quatro links de navegação: a visão de todos os pedidos (com página de detalhe por pedido), "Eventos do Sistema" (`/admin/events` — filtros em dropdown por origem, tipo e categoria, intervalo de datas, payload JSON bruto expansível em cada linha), "Gerenciar Jogos" (`/admin/games` — tabela filtrável com Editar, Excluir e um botão "Criar jogo") e "Saúde do Sistema" (`/admin/system` — pods ao vivo e o `/version` de cada serviço).
 6. Alterne o idioma no cabeçalho (EN/PT, visível mesmo antes de fazer login). Português sempre mostra o BRL nativo (ex.: `R$ 29,99`); inglês converte todo preço do catálogo para o equivalente em USD usando a cotação ao vivo, voltando para BRL se a cotação estiver indisponível — nunca um preço em branco ou quebrado. O carrinho, o checkout e a página do pedido sempre mostram as duas moedas juntas, independente da alternância. A escolha de idioma persiste entre recarregamentos (`notes.md` 35, 36, 39).
+7. Veja **quem processou cada notificação**: em *Eventos do Sistema*, cada linha de notificação tem um selo (**Local (cluster)** ou **AWS Lambda**) ao lado do tipo e há o filtro **"Processado por"**; o detalhe de cada pedido mostra o mesmo selo ao lado do status da notificação. Com o padrão `local`, tudo aparece como *Local (cluster)*; troque o processador (passo 5.1) e faça uma nova compra para ver a outra origem.
 
 ### Pelo terminal
 
@@ -237,7 +308,7 @@ Um admin também pode listar todo Pod do cluster — o único endpoint apoiado e
 curl -s $BASE/api/platform/admin/pods -H "Authorization: Bearer $ADMIN_TOKEN" | jq
 ```
 
-As respostas de pagamentos e notificações incluem os payloads reais de request/response trocados com o gateway e o provedor de e-mail — JSON real, não um resumo, mesmo para o gateway simulado (entrada de trilha de auditoria do `notes.md`). Confirme que a fronteira se mantém — as mesmas quatro chamadas com `$TOKEN` (um usuário não-admin) em vez de `$ADMIN_TOKEN` devem retornar `403`.
+Cada notificação traz também o campo **`source`** (`local` ou `lambda`), que diz quem a processou. As respostas de pagamentos e notificações incluem os payloads reais de request/response trocados com o gateway e o provedor de e-mail — JSON real, não um resumo, mesmo para o gateway simulado (entrada de trilha de auditoria do `notes.md`). Confirme que a fronteira se mantém — as mesmas quatro chamadas com `$TOKEN` (um usuário não-admin) em vez de `$ADMIN_TOKEN` devem retornar `403`.
 
 As quatro chamadas acima são restritas a um pedido. Para navegar por todo evento/mensagem do sistema inteiro — cada `UserCreatedEvent` já publicado, cada evento do fluxo de compra, cada pagamento, cada notificação, não só de um pedido — use os endpoints "listar tudo" de todo o sistema (`notes.md` 43):
 
@@ -255,7 +326,11 @@ Cada um é paginado (`page`/`pageSize`, limitado a 100) e aceita filtros opciona
 ```bash
 helm uninstall fiap-games
 kubectl delete pvc -n fiap-games --all   # também apaga os dados do Postgres — só se você quiser uma próxima instalação verdadeiramente limpa
-kind delete cluster --name fiap-games
+
+kind delete cluster --name fiap-games     # se você usou o kind
+/usr/local/bin/k3s-uninstall.sh           # se você usou o k3s (remove o k3s inteiro)
+cd orchestration/compose && make down     # se você usou o Compose (make clean apaga os dados também)
+sam delete --stack-name fiap-games-notifications   # só se você implantou a Lambda; apague também as duas chaves de acesso no IAM, para parar o custo
 ```
 
 ## Rodando um serviço isolado
@@ -268,8 +343,14 @@ Todo repositório de backend e o frontend também rodam sozinhos via seu própri
 |---|---|
 | Um pod reinicia uma vez na instalação | Quase sempre é a prontidão do Postgres/RabbitMQ — verifique `kubectl logs` da instância anterior daquele pod (`kubectl logs -p`) antes de supor que é um bug de verdade; o init container `wait-for-postgres` deveria prevenir isso para o Postgres, mas o RabbitMQ não tem uma proteção equivalente (o MassTransit tenta novamente a própria conexão) |
 | `helm install` reclama de um chart archive faltando | Rode `helm dependency update` em `orchestration/` primeiro — as dependências do chart guarda-chuva são caminhos locais `file://` que precisam ser resolvidos em `charts/*.tgz` |
-| `helm dependency update` não consegue resolver uma dependência (`../users-api/k8s` não encontrado, etc.) | Os sete repositórios irmãos precisam estar clonados ao lado de `orchestration/`, com seus nomes de pasta padrão — veja o [passo 1](#1-clonar-os-repositórios) |
-| `curl $BASE/...` dá connection refused | O pod do Kong ainda não está pronto (`kubectl get pods -n fiap-games -l app=kong`), ou o cluster kind não foi criado com os mapeamentos de porta em `kind/cluster-config.yaml` |
+| `helm dependency update` não consegue resolver uma dependência (`../users-api/k8s` não encontrado, etc.) | Os oito repositórios irmãos precisam estar clonados ao lado de `orchestration/`, com seus nomes de pasta padrão — veja o [passo 1](#1-clonar-os-repositórios) |
+| `curl $BASE/...` dá connection refused | O pod do Kong ainda não está pronto (`kubectl get pods -n fiap-games -l app=kong`); no kind, o cluster não foi criado com os mapeamentos de porta de `kind/cluster-config.yaml`; no k3s, a URL é `http://localhost:30080`, não a porta 80 (o Traefik a ocupa) |
+| No k3s, todos os pods ficam sem responder (`no route to host`) e entram em `CrashLoopBackOff` | O **Cloudflare WARP** está conectado e roteia a rede dos pods (`10.42.0.0/16`) para o túnel dele (`ip route get <ip do pod>` mostra `dev CloudflareWARP`). `warp-cli disconnect`; os pods que já chegaram ao backoff voltam sozinhos ou com `kubectl rollout restart` |
+| `postgres` ou `mongo` em crash-loop com `could not signal for checkpoint: Permission denied` | AppArmor empilhado no host: instale com `--set global.appArmorUnconfined=true` (veja o passo 2) |
+| `notifications-api` em `CreateContainerConfigError` depois de um `helm upgrade` | O `--reuse-values` ignora um valor novo do chart (aqui, a senha do role `notifications`). Use `--reset-then-reuse-values` |
+| `notifications-api` falha ao conectar no Postgres num cluster antigo (`password authentication failed` para `notifications_role`) | O role `notifications` não existe: o init do Postgres só roda na primeira subida. Veja o aviso no passo 5.1 |
+| Mudei o código de um serviço e a tela não mudou | A imagem em uso é a publicada no GHCR (`:latest`, `Always`); um build local não chega ao cluster sozinho. Publique (o CI constrói a imagem) e rode `kubectl rollout restart deploy/<serviço>`, ou, no k3s, importe uma imagem local com `docker save <imagem> \| sudo k3s ctr images import -` e use `--set <serviço>.image.tag=<tag> --set <serviço>.image.pullPolicy=Never` |
+| `sam build` falha com `No dotnet cli executable found!` | O `sam build` procura um SDK .NET local. Use `make build` (publica em um contêiner Docker) e depois `sam deploy`; veja o passo a passo da AWS |
 | Um pod fica brevemente em `ImagePullBackOff`/`ErrImagePull` para `ghcr.io/tc2-fiap/<service>:latest` (`denied`) logo depois do `helm install`, e se recupera sozinho em um ou dois minutos | O endpoint de token para pull anônimo do GHCR limita uma rajada de ~7 requisições simultâneas sem autenticação (confirmado ao vivo — isso é esperado, não uma falha real); o próprio kubelet tenta de novo com backoff e resolve sozinho, sem nenhuma ação sua |
 | O mesmo erro `denied` persiste por vários minutos, ou o `kubectl get pods -w` nunca mostra a recuperação | Ou o pacote GHCR daquele repositório foi tornado privado de novo (GitHub → repositório → Packages → configurações daquele pacote → Change visibility → Public), ou o cluster não tem acesso de saída à internet para `ghcr.io` de forma alguma — verifique a mesma conectividade da qual os pulls de `postgres`/`rabbitmq` no Docker Hub já dependem |
 | A página "Saúde do Sistema" (`/admin/system`) mostra `sha`/`buildTime` como `unknown` para algum serviço | A build mais recente do CI daquele serviço rodou sem o `.git` no contexto de build (não deveria acontecer com os Dockerfiles atuais, que constroem a partir da raiz do repositório) — verifique a execução do `docker-build-and-push` daquele repositório no CI em vez de qualquer coisa local, já que a imagem agora sempre vem do GHCR |

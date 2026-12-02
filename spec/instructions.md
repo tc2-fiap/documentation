@@ -15,7 +15,19 @@ Two companion documents:
 | [`bdd.md`](bdd.md) | Acceptance-level behavior in Gherkin — the same role [`base-project/docs/behavior/behavior.md`](https://github.com/KainanGuerra/fiap-games/blob/main/docs/behavior/behavior.md) plays for the monolith. |
 | [`notes.md`](notes.md) | Decision record: *why* the design is this and not the alternative, including the rejected options and what would reopen each choice. |
 
-This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.en-US.md`](../architecture/ARCHITECTURE.en-US.md) ([pt-BR](../architecture/ARCHITECTURE.pt-BR.md)); to run it, see [`GETTING_STARTED.en-US.md`](../getting-started/GETTING_STARTED.en-US.md) ([pt-BR](../getting-started/GETTING_STARTED.pt-BR.md)).
+This document is the *what*; `notes.md` is the *why*. For what was actually built against this spec, see [`ARCHITECTURE.pt-BR.md`](../architecture/ARCHITECTURE.pt-BR.md); to run it, see [`GETTING_STARTED.pt-BR.md`](../getting-started/GETTING_STARTED.pt-BR.md) (both Portuguese-only since Phase 3).
+
+> **Phase 3 (current).** This spec describes the system as it is now. The **Phase 2** spec, as it was, is frozen in [`../phase-2/spec/instructions.md`](../phase-2/spec/instructions.md), and [`../diagrams/evolution-phase-2-to-3.md`](../diagrams/evolution-phase-2-to-3.md) draws the exact difference. Which sections are which:
+>
+> | Section | Phase 2 | Phase 3 |
+> |---|---|---|
+> | §3 Repository layout | the original set | **+ `notifications-function` and `sqs-bridge`** (10 code repositories); run on `kind`, k3s, minikube or Compose |
+> | §4.1–4.4, 4.6 Users, Catalog, Orders, Payments, Platform | as specified | unchanged in behaviour; Catalog adds MongoDB reviews and a Redis cache; Users and Catalog expose `/metrics` |
+> | §4.5 NotificationsAPI | consumes the two events, sends, stores in Postgres | **a `local` / `lambda` / `both` processor chosen by setting; every notification has a `source`** |
+> | §5–§7 Payments, price lookup, frontend | as specified | frontend adds the *processed by* badge and filter |
+> | §8 Event-driven communication | events consumed by `notifications-api` | the same events; `sqs-bridge` forwards them to SQS in `lambda`/`both` |
+> | §9 Kubernetes requirements | nginx-ingress, 4 NetworkPolicies | **Kong** (JWT at the edge), **11** NetworkPolicies, Mongo, Redis, Prometheus, Grafana |
+> | §14 Acceptance criteria | Phase 2 criteria | + Phase 3 criteria (smoke test; notifications processed locally, by the Lambda, or both) |
 
 ## 2. What carries over from `base-project`
 
@@ -212,7 +224,8 @@ Full flows are specified as Gherkin scenarios in [`bdd.md`](bdd.md); this sectio
 **Registration flow**
 
 ```
-UsersAPI ──UserCreatedEvent──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   ("welcome email")
+UsersAPI ──UserCreatedEvent──▶ NotificationsAPI                                  ("welcome email"; processor local or both, source = local)
+                           └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (processor lambda or both, source = lambda)
 ```
 
 **Purchase flow**
@@ -220,7 +233,8 @@ UsersAPI ──UserCreatedEvent──▶ sqs-bridge ──▶ SQS ──▶ noti
 ```
                                  ┌──▶ OrdersAPI          (Pending → Paid | Failed)
 OrdersAPI ──OrderPlacedEvent──▶ PaymentsAPI ──PaymentProcessedEvent──┤
-                                 └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (confirmation | failure notice)
+                                 ├──▶ NotificationsAPI   (confirmation | failure notice; processor local or both, source = local)
+                                 └──▶ sqs-bridge ──▶ SQS ──▶ notifications-function   (same; processor lambda or both, source = lambda)
 ```
 
 CatalogAPI appears in neither. It publishes and consumes no *purchase-flow* event — see the auth-infrastructure exception below, which is the one thing it (and PlatformAPI) does consume.

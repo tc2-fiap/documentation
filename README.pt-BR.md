@@ -1,4 +1,4 @@
-[English](README.en-US.md) · **Português**
+> **Fase 3 (atual).** A documentação narrativa nova (a partir da Fase 3) é **só em português**; a da **Fase 2**, como era, está congelada em [`phase-2/`](phase-2/README.md). A versão em inglês deste índice é só um aviso: [`README.en-US.md`](README.en-US.md).
 
 # FIAP Games
 
@@ -8,8 +8,9 @@ Este repositório — `documentation` — reúne a especificação, o registro d
 
 ## Por onde começar
 
-- **Quer rodar o sistema?** [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) ([English](getting-started/GETTING_STARTED.en-US.md)) — pré-requisitos, subida do cluster, verificação, um passo a passo completo de compra pela linha de comando e no navegador.
-- **Quer entender o sistema primeiro?** [`ARCHITECTURE.pt-BR.md`](architecture/ARCHITECTURE.pt-BR.md) ([English](architecture/ARCHITECTURE.en-US.md)) — como foi efetivamente construído, fluxos de eventos, detalhamento por serviço, implantação — não precisa de nenhum cluster rodando pra ler.
+- **Quer rodar o sistema?** [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) — pré-requisitos, subida do cluster, verificação, um passo a passo completo de compra pela linha de comando e no navegador.
+- **Quer ver o que mudou da Fase 2 para a Fase 3?** [`diagrams/evolution-phase-2-to-3.md`](diagrams/evolution-phase-2-to-3.md) — um único diagrama com o que é novo (verde), o que mudou (âmbar) e o que saiu (vermelho), e a documentação da Fase 2 como era em [`phase-2/`](phase-2/README.md).
+- **Quer entender o sistema primeiro?** [`ARCHITECTURE.pt-BR.md`](architecture/ARCHITECTURE.pt-BR.md) — como foi efetivamente construído, fluxos de eventos, detalhamento por serviço, implantação — não precisa de nenhum cluster rodando pra ler.
 
 ## O sistema distribuído
 
@@ -21,8 +22,8 @@ Dez repositórios independentes sob [`github.com/tc2-fiap`](https://github.com/t
 | [`catalog-api`](https://github.com/tc2-fiap/catalog-api) | O catálogo de jogos — apenas dado de referência de produto, fora do fluxo de eventos de compra |
 | [`orders-api`](https://github.com/tc2-fiap/orders-api) | O agregado `Order`, o ciclo de vida da compra, a biblioteca, o log de auditoria por pedido |
 | [`payments-api`](https://github.com/tc2-fiap/payments-api) | A abstração do gateway de pagamento (gateway simulado determinístico por padrão), registros de pagamento persistidos |
-| [`notifications-api`](https://github.com/tc2-fiap/notifications-api) | A visão administrativa **somente leitura** das notificações, sobre o DynamoDB — o envio passou para a Lambda abaixo (`notes.md` 102) |
-| [`notifications-function`](https://github.com/tc2-fiap/notifications-function) | A AWS Lambda (AWS SAM) que envia os e-mails de boas-vindas e de compra, acionada por SQS, registrando cada resultado no DynamoDB — ainda não implantada na AWS (`notes.md` 104) |
+| [`notifications-api`](https://github.com/tc2-fiap/notifications-api) | As notificações e a visão administrativa delas: **processa localmente** (`local`, o padrão, gravando no Postgres) e/ou **lê o DynamoDB** (`lambda`), conforme `global.notifications.processor`; cada notificação traz o `source` de quem a processou (`notes.md` 102, 106) |
+| [`notifications-function`](https://github.com/tc2-fiap/notifications-function) | A AWS Lambda (AWS SAM) que trata os e-mails de boas-vindas e de compra, acionada por SQS, registrando cada resultado no DynamoDB; **implantada em us-east-2 e verificada ponta a ponta**, com o CI redeployando-a a cada push na `main` (`notes.md` 104, 105) |
 | [`sqs-bridge`](https://github.com/tc2-fiap/sqs-bridge) | Encaminha dois eventos do RabbitMQ para a fila SQS — o lado do cluster da Lambda |
 | [`platform-api`](https://github.com/tc2-fiap/platform-api) | Introspecção de pods do Kubernetes para o painel de saúde do sistema (admin) — sem banco de dados, sem schema, o único serviço com RBAC no cluster |
 | [`frontend`](https://github.com/tc2-fiap/frontend) | O app React — catálogo com capas de jogos, um passo de checkout real (QR code PIX quando um gateway real está ativo), biblioteca, uma seção de admin para a trilha de auditoria entre serviços e a saúde do sistema, e uma alternância de idioma Inglês/Português que mostra R$ ou um preço em USD convertido ao vivo |
@@ -53,9 +54,11 @@ Este repositório reúne toda especificação, registro de decisões e documenta
 | [`instructions.md`](spec/instructions.md) | A especificação — arquitetura, responsabilidades de cada serviço, contratos de eventos, requisitos de Kubernetes, critérios de aceitação (marcados conforme verificados) | Somente inglês |
 | [`notes.md`](spec/notes.md) | Registro de decisões — por que cada escolha foi feita, o que foi rejeitado, e o que a reabriria | Somente inglês |
 | [`bdd.md`](spec/bdd.md) | Cenários de aceitação em Gherkin cobrindo os fluxos de eventos, o ciclo de vida do pedido e a forma da implantação | Somente inglês |
-| [`OVERVIEW.en-US.md`](context/OVERVIEW.en-US.md) / [`.pt-BR`](context/OVERVIEW.pt-BR.md) | Por que este sistema existe e o que ele entrega | Inglês, Português |
-| [`ARCHITECTURE.en-US.md`](architecture/ARCHITECTURE.en-US.md) / [`.pt-BR`](architecture/ARCHITECTURE.pt-BR.md) | Como foi efetivamente construído — arquitetura da solução, diagramas de fluxo de eventos, detalhamento por serviço, implantação | Inglês, Português |
-| [`GETTING_STARTED.en-US.md`](getting-started/GETTING_STARTED.en-US.md) / [`.pt-BR`](getting-started/GETTING_STARTED.pt-BR.md) | Pré-requisitos, subida do cluster, verificação, passo a passo de demonstração | Inglês, Português |
+| [`OVERVIEW.pt-BR.md`](context/OVERVIEW.pt-BR.md) | Por que este sistema existe e o que ele entrega (Fase 3, atual) | Português |
+| [`ARCHITECTURE.pt-BR.md`](architecture/ARCHITECTURE.pt-BR.md) | Como foi efetivamente construído — arquitetura da solução, fluxos de eventos, detalhamento por serviço, e a evolução da Fase 2 para a Fase 3 (Fase 3, atual) | Português |
+| [`GETTING_STARTED.pt-BR.md`](getting-started/GETTING_STARTED.pt-BR.md) | Pré-requisitos, subida em k3s, Docker Compose, kind ou minikube, escolha de quem processa as notificações, verificação, passo a passo de demonstração (Fase 3, atual) | Português |
+| [`phase-2/`](phase-2/README.md) | A documentação da **Fase 2** congelada: arquitetura, visão geral, primeiros passos, especificação e os diagramas originais | Português / inglês (cópia fiel) |
+| [`diagrams/`](diagrams/evolution-phase-2-to-3.md) | Os diagramas da Fase 3 e o diagrama de **evolução** Fase 2 → Fase 3 (verde: novo; âmbar: mudou; vermelho: saiu) | Português |
 | [`DEPLOY_VERIFICATION.en-US.md`](technical-assessment/DEPLOY_VERIFICATION.en-US.md) / [`.pt-BR`](technical-assessment/DEPLOY_VERIFICATION.pt-BR.md) | Reimplantar um serviço depois de uma alteração de código, e como verificar de verdade que a reconstrução chegou ao cluster em execução (não apenas assumir isso) | Inglês, Português |
 | [`KIND_STARTUP_FAILURE.en-US.md`](technical-assessment/KIND_STARTUP_FAILURE.en-US.md) / [`.pt-BR`](technical-assessment/KIND_STARTUP_FAILURE.pt-BR.md) | Relatório de incidente: o `kind` não subia em uma máquina — linha do tempo, o que foi descartado, o que capturar se voltar (causa desconhecida) | English, Português |
 | [`AWS_DEPLOY_WALKTHROUGH.en-US.md`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.en-US.md) / [`.pt-BR`](technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md) | Passo a passo do deploy real das notificações serverless na AWS: ordem dos comandos, o que deu errado (região), onde ver a Lambda executar | English, Português |

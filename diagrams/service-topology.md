@@ -1,27 +1,34 @@
-# Topologia dos serviços
+# Topologia dos serviços — Fase 3 (atual)
 
-Como uma requisição do navegador chega a cada serviço através do Ingress, e como os serviços se conectam entre si (leitura síncrona de preço, eventos via RabbitMQ, cada um com seu próprio schema no Postgres). Referenciado em `../architecture/ARCHITECTURE.en-US.md`/`.pt-BR.md` §1.
+> Esta é a topologia **da Fase 3**. A da Fase 2 (nginx-ingress, nove pods) está congelada em [`../phase-2/diagrams/service-topology.md`](../phase-2/diagrams/service-topology.md), e [`evolution-phase-2-to-3.md`](evolution-phase-2-to-3.md) mostra a diferença entre as duas num único desenho.
 
-Estas setas não são mais só a forma orgânica do sistema — são também, literalmente, a lista de permissões de quatro recursos `NetworkPolicy` (`orchestration/templates/network-policy.yaml`), de fato aplicados pelo Calico desde que o CNI padrão do `kind` foi trocado (§8, `notes.md` 93). Qualquer conexão não desenhada aqui agora é de fato bloqueada, não só evitada por convenção.
+Como uma requisição do navegador chega a cada serviço através do **Kong** (o API Gateway, que valida o JWT), e como os serviços se conectam entre si: leitura síncrona de preço, eventos via RabbitMQ, cada serviço transacional com seu próprio schema no Postgres, e os dados que não são transacionais (avaliações, cache) em MongoDB e Redis. Referenciado em `../architecture/ARCHITECTURE.pt-BR.md` §1.
+
+Estas setas são também, literalmente, a lista de permissões das **11 `NetworkPolicy`** de `orchestration/templates/network-policy.yaml`, aplicadas pelo Calico no `kind` e verificadas no k3s com um teste de controle negativo: uma conexão que não está desenhada aqui é bloqueada.
 
 ```mermaid
 flowchart LR
-    Browser["Navegador"] -->|"uma única URL base"| Ingress["Kong (API Gateway)"]
-    Ingress -->|"/"| Frontend["frontend"]
-    Ingress -->|"/api/users"| Users["users-api"]
-    Ingress -->|"/api/catalog, /api/quotations"| Catalog["catalog-api"]
-    Ingress -->|"/api/orders, /api/library"| Orders["orders-api"]
-    Ingress -->|"/api/payments"| Payments["payments-api"]
-    Ingress -->|"/api/notifications"| Notifications["notifications-api"]
-    Ingress -->|"/api/platform"| Platform["platform-api"]
+    Browser["Navegador"] -->|"uma única URL base"| Kong["Kong (API Gateway)\nvalida o JWT, limita a taxa"]
 
-    Orders -.->|consulta de preço, HTTP síncrono| Catalog
+    Kong -->|"/"| Frontend["frontend"]
+    Kong -->|"/api/users (login, register: públicos)"| Users["users-api"]
+    Kong -->|"/api/catalog, /api/quotations"| Catalog["catalog-api"]
+    Kong -->|"/api/orders, /api/library"| Orders["orders-api"]
+    Kong -->|"/api/payments (webhooks: público)"| Payments["payments-api"]
+    Kong -->|"/api/notifications"| Notifications["notifications-api"]
+    Kong -->|"/api/platform"| Platform["platform-api"]
+    Kong -->|"/grafana"| Grafana["Grafana"]
+
+    Orders -.->|"consulta de preço, HTTP síncrono"| Catalog
     Catalog -.->|"cotação USD/BRL, cacheada"| Frankfurter[("Frankfurter /\nExchangeRate-API")]
+    Catalog --> Mongo[("MongoDB\n(avaliações)")]
+    Catalog --> Redis[("Redis\n(cache)")]
+
     Orders -.->|"OrderPlacedEvent"| RabbitMQ(("RabbitMQ"))
     Payments -.->|"PaymentProcessedEvent"| RabbitMQ
-    RabbitMQ -.-> Orders
-    RabbitMQ -.-> Notifications
     Users -.->|"UserCreatedEvent"| RabbitMQ
+    RabbitMQ -.-> Orders
+    RabbitMQ -.->|"processador local ou both"| Notifications
     RabbitMQ -.->|"TokenRevokedEvent (logout, transversal)"| Users & Catalog & Orders & Payments & Notifications & Platform
     Platform -.->|"lista pods (RBAC)"| K8sAPI[("Kubernetes API")]
 
@@ -29,5 +36,17 @@ flowchart LR
     Catalog --> Postgres
     Orders --> Postgres
     Payments --> Postgres
-    Notifications --> Postgres
+    Notifications -->|"só no processador local ou both"| Postgres
+
+    RabbitMQ -.->|"processador lambda ou both"| Bridge["sqs-bridge"]
+    Bridge -.-> SQS[("SQS (AWS)")]
+    SQS -.-> Lambda["notifications-function\n(AWS Lambda)"]
+    Lambda --> Dynamo[("DynamoDB (AWS)")]
+    Notifications -.->|"leitura, só em lambda ou both"| Dynamo
+
+    Prometheus["Prometheus"] -.->|"raspa /metrics"| Users
+    Prometheus -.->|"raspa /metrics"| Catalog
+    Grafana -.-> Prometheus
 ```
+
+O desenho mostra **todos** os caminhos ao mesmo tempo; quais deles existem em um dado cluster depende de uma única configuração, `global.notifications.processor`: veja [`notification-modes.md`](notification-modes.md). Sem a parte AWS (`sqs-bridge`, SQS, Lambda, DynamoDB), o sistema sobe com **14 pods**; com ela, **15**.
