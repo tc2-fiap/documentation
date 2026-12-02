@@ -1,6 +1,6 @@
 # Relatório de incidente — o `kind` não subia na máquina do desenvolvedor
 
-**Status: aberto — intermitente, causa desconhecida.** O `kind` falhou repetidamente numa máquina corporativa durante a Fase 3, funcionou por uma janela em 30/11/2026 sem nenhuma mudança que consigamos nomear, e **voltou a falhar, sob demanda, em 01/12/2026** (§7). Um problema real e separado de AppArmor foi encontrado no caminho (afeta o k3s, não o `kind`). Este relatório registra o que aconteceu, o que foi descartado, o que foi concluído errado na época e o que capturar se voltar. Registros de decisão: [`notes.md`](../spec/notes.md) 103.
+**Status: aberto — intermitente, causa desconhecida.** O `kind` falhou repetidamente numa máquina durante a Fase 3, funcionou por uma janela em 30/11/2026 sem nenhuma mudança que consigamos nomear, e **voltou a falhar, sob demanda, em 01/12/2026** (§7). Um problema real e separado de AppArmor foi encontrado no caminho (afeta o k3s, não o `kind`). Este relatório registra o que aconteceu, o que foi descartado, o que foi concluído errado na época e o que capturar se voltar. Registros de decisão: [`notes.md`](../spec/notes.md) 103.
 
 ## 1. Resumo
 
@@ -17,7 +17,7 @@
 | Docker | 29.1.3, driver de armazenamento `overlayfs`, cgroup v2 com driver `systemd`, runc 1.4.0 |
 | kind | v0.33.0 (a última versão na época); imagens de nó `kindest/node` v1.37.0 (padrão) e v1.34.0 |
 | AppArmor | 5.0.2; LSMs ativos `lockdown,capability,landlock,yama,apparmor,bpf,ima,evm` |
-| Agentes corporativos / de rede rodando | Sensor CrowdStrike Falcon (`falcon-sensor-bpf`); Cloudflare WARP (`warp-svc`, `warp-taskbar`); `systemd-oomd` |
+| Agentes de segurança / de rede rodando | Um agente de segurança do host baseado em eBPF; Cloudflare WARP (`warp-svc`, `warp-taskbar`); `systemd-oomd` |
 | Recursos do host | 31 GB de RAM (cerca de 20 GB livres), 65.536 watches / 1.024 instâncias de inotify |
 | Config do cluster | `kind/cluster-config.yaml`: `disableDefaultCNI: true`, `podSubnet: 192.168.0.0/16`, um nó com o label `ingress-ready`, portas 80/443 do host |
 
@@ -77,7 +77,7 @@ Não há um padrão simples de tempo ligado. As execuções logo após reboot su
 | seccomp / perfil AppArmor do contêiner do nó | `docker run` manual com `seccomp=unconfined` e `apparmor=unconfined` | Sem mudança | Descartada para a forma (a) |
 | iptables / nft dentro do nó | `iptables-save \| sed \| iptables-restore` à mão, nft e legacy | Funciona isolado | Descartada como causa única |
 | Cloudflare WARP | Desconectado, depois o serviço parado; em 2026-12-01 retestado com o WARP *Disconnected* (mais 3 tentativas de `kind create`) | Sem mudança: o `kind` continua falhando em ~2 s com o WARP desligado; e o `warp-svc` estava *ativo* no dia em que o `kind` funcionou | Não é a causa da falha do `kind` (mas veja §6: ele quebra o k3s) |
-| CrowdStrike Falcon | Sensor presente. Um trecho do journal tirado minutos depois de um reboot mostra o sensor ainda conectando à nuvem (falhas de resolução de nome, depois "Connected directly", "ConnectToCloud successful") e **nenhum evento de bloqueio ou prevenção**. O console do fabricante, onde as detecções aparecem, não estava disponível | — | **Aberta: nem demonstrado, nem excluído.** Não há evidência de envolvimento |
+| Agente de segurança do host (eBPF) | Presente. Um trecho do journal tirado minutos depois de um reboot mostra o agente ainda conectando à nuvem (falhas de resolução de nome, depois "Connected directly", "ConnectToCloud successful") e **nenhum evento de bloqueio ou prevenção**. O console do agente, onde as detecções aparecem, não estava disponível | — | **Aberta: nem demonstrado, nem excluído.** Não há evidência de envolvimento |
 | Perfil AppArmor empilhado | Encontrado no k3s (§6) | Real, mas **o `kind` não é afetado**: um cluster de controle sem nenhum patch funciona | Refutada para o `kind` |
 | Nome do cluster (`fiap-games` é o que falhava em todas as primeiras execuções; as limpas usaram outros nomes) | Mesma config, só o nome mudou, alternando `repo-cfg` / `fiap-games` | Os dois falharam em 01/12/2026 | Descartada |
 | Carga do host (k3s e seus 13 pods, carga média 18–20 em 12 CPUs) | Reduzi os pods do k3s a zero (carga caiu para ~5), repeti | Continuou falhando | Descartada |
@@ -113,16 +113,16 @@ Com o Cloudflare WARP **Connected**, o cluster de demonstração do k3s perdeu t
 - O contêiner do nó sai com **137 em 0,84 s** (`StartedAt 21:14:19.99Z`, `FinishedAt 21:14:20.83Z`), `OOMKilled=false`; a política de reinício do Docker (`on-failure`) o reinicia, produzindo um laço `start` → `die exitCode=137` em menos de um segundo.
 - O `journalctl -k` desses segundos só tem a troca de `veth ... entered disabled state` desse laço (e as linhas de AppArmor do k3s, sem relação): **nenhum log do kernel sobre a morte**.
 - `journalctl -u docker -u containerd`: o shim conecta em `.004`, `shim disconnected` em `.544`; nenhum dos dois relata ter matado algo.
-- O journal local do sensor Falcon **não tem nenhuma entrada** nesses segundos (as únicas linhas dele no dia são a conexão com a nuvem às 13:34 e um `calling close` às 18:12:01, rotineiro). As detecções dele vão para o console do fabricante, que não estava disponível, então isso nem o implica nem o inocenta.
+- O journal local do agente de segurança **não tem nenhuma entrada** nesses segundos (as únicas linhas dele no dia são a conexão com a nuvem às 13:34 e um `calling close` às 18:12:01, rotineiro). As detecções dele vão para o console do agente, que não estava disponível, então isso nem o implica nem o inocenta.
 - Sete tentativas: nomes `fiap-games` e `repo-cfg`, com e sem os pods do k3s rodando. Todas falharam.
 
-Um SIGKILL que o kernel, o Docker e o containerd não registram é compatível com um `kill` comum em espaço de usuário, ou com um caminho do kernel que não loga nada (um agente baseado em eBPF consegue sinalizar um processo sem deixar linha no log do kernel). **Esta investigação não consegue dizer qual dos dois**; por isso o sensor Falcon continua em aberto, nem inocentado nem culpado.
+Um SIGKILL que o kernel, o Docker e o containerd não registram é compatível com um `kill` comum em espaço de usuário, ou com um caminho do kernel que não loga nada (um agente baseado em eBPF consegue sinalizar um processo sem deixar linha no log do kernel). **Esta investigação não consegue dizer qual dos dois**; por isso o agente de segurança continua em aberto, nem inocentado nem culpado.
 
 **02/12/2026 — o que mudou depois, sem reabrir a investigação.** O `kind` **não foi testado de novo** desde 01/12: o sistema passou a ser verificado só no k3s, que não teve nenhuma falha de inicialização. A contagem de pods acima (13) é a da data: hoje são **14** (com o `notifications-api` local e o MongoDB, o Redis, o Prometheus, o Grafana e o Kong; 15 com a Lambda), e o `smoke.sh` passa **50/50** no k3s depois da fase 3 de segurança, junto com o `security-test.sh` (83 verificações, 0 achados). Nada disso foi repetido no `kind`, então o endurecimento da fase 2 e a fase 3 de segurança continuam **sem verificação no `kind`** (`SECURITY_REPORT.md` §6). Os testes automatizados (`scripts/test-all.sh`) não dependem de nenhum cluster: usam só o Docker, por Testcontainers, e portanto não são afetados por este incidente; o WARP, porém, atrapalha o pull das imagens deles, como atrapalha o do k3s.
 
 ## 8. Erros cometidos durante a investigação (mantidos para rastreabilidade)
 
-1. **O sensor foi descartado cedo demais.** Depois do achado do AppArmor ele foi chamado de "não envolvido"; esse achado explica só a negação no k3s, não as falhas do `kind`, então o sensor não foi nem implicado nem inocentado.
+1. **O agente foi descartado cedo demais.** Depois do achado do AppArmor ele foi chamado de "não envolvido"; esse achado explica só a negação no k3s, não as falhas do `kind`, então o agente não foi nem implicado nem inocentado.
 2. **O mecanismo do AppArmor foi atribuído ao `kind` e à falha do RabbitMQ no Docker sem testar nenhum dos dois.** O cluster de controle refutou o primeiro; o perfil próprio do Docker refutou o segundo.
 3. **Uma "causa raiz" foi anunciada antes de rodar um controle.** O controle (o mesmo `kind`, sem o patch) é o que mostrou que a hipótese estava errada.
 4. **Foi afirmado um padrão de tempo ("logo depois de um reboot") que a linha do tempo não sustenta** (§4).
@@ -130,14 +130,14 @@ Um SIGKILL que o kernel, o Docker e o containerd não registram é compatível c
 ## 9. Se voltar — o que capturar
 
 1. Mantenha o nó: `kind create cluster --retain`, depois `docker inspect <nó>` (`State.ExitCode`, `OOMKilled`) e `docker logs <nó>`.
-2. Com `sudo`: `dmesg --ctime | grep -i -E 'apparmor|signal|killed|falcon'` e `journalctl -k --since "30 min ago"` logo depois de uma falha. Uma linha `apparmor="DENIED"` nomeia o perfil; **nenhuma linha com o processo morrendo mesmo assim aponta para longe do AppArmor** (por exemplo, para um agente baseado em eBPF).
+2. Com `sudo`: `dmesg --ctime | grep -i -E 'apparmor|signal|killed|bpf'` e `journalctl -k --since "30 min ago"` logo depois de uma falha. Uma linha `apparmor="DENIED"` nomeia o perfil; **nenhuma linha com o processo morrendo mesmo assim aponta para longe do AppArmor** (por exemplo, para um agente baseado em eBPF).
 3. Dentro do nó: `docker exec <nó> systemctl status kubelet`, `journalctl -u kubelet -n 80`.
-4. Anote o **uptime** e se o WARP e o sensor Falcon estão conectados. Peça à TI que consulte o console do sensor atrás de detecções ou eventos de prevenção neste host nos horários exatos.
+4. Anote o **uptime** e se o WARP e o agente de segurança estão conectados. Consulte o console do agente atrás de detecções ou eventos de prevenção neste host nos horários exatos.
 5. O `journalctl -k` é legível sem `sudo` para membros de `adm` (`id`), o que facilita capturar o log do kernel no momento da falha. Rode os dois controles baratos: `docker run --rm rabbitmq:3.13-alpine` (o caso do `eacces`) e um pod que faz `sleep 9 & kill $!` (o caso da sinalização).
 6. Se houver uma segunda máquina, compare `lsb_release -a`, `uname -r`, `dpkg -l apparmor` e `docker run --rm alpine cat /proc/self/attr/current`.
 
 ## 10. Perguntas em aberto
 
 - Por que só esta máquina, e por que funcionou por uma janela em 30/11/2026 e falha sob demanda no dia seguinte?
-- O sensor Falcon, ou qualquer outra coisa corporativa, está envolvido? (Só o console dele, ou uma segunda execução numa máquina sem ele, responde.)
+- O agente de segurança do host, ou qualquer outro agente instalado na máquina, está envolvido? (Só o console dele, ou uma segunda execução numa máquina sem ele, responde.)
 - O que exatamente produziu o `SIGKILL` da forma (b)? Nenhum log desta investigação nomeia quem o enviou.

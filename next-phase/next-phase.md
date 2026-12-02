@@ -172,4 +172,4 @@ A catch-all for ideas smaller or less-formed than the three sections above. Add 
 
 - **Harden the AWS notifications deploy.** The Lambda path is deployed (us-east-2) and verified end to end, and CI redeploys it on every push to `main` (`notes.md` 104, 105). What is left: replace the long-lived deploy key in GitHub secrets with GitHub OIDC and an IAM role; measure the real monthly cost; exercise the dead-letter queue and a real e-mail provider (`EmailProvider=resend`); and decide whether `both` should de-duplicate across sources (`notes.md` 106).
 - **Re-measure test coverage.** `TEST_COVERAGE.*` is from 2026-09-14 and covers six services; since then every service gained tests and two repos (`notifications-function`, `sqs-bridge`) were added. The counts and percentages there are stale.
-- **Find out why `kind` is killed on the developer's corporate machine** — see `technical-assessment/KIND_STARTUP_FAILURE.*`; it needs the security sensor's console or a second machine.
+- **Find out why `kind` is killed on the developer's machine** — see `technical-assessment/KIND_STARTUP_FAILURE.*`; it needs the host security agent's console or a second machine.
