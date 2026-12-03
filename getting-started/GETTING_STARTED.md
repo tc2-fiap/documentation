@@ -247,6 +247,13 @@ Abra `$BASE`.
 6. Alterne o idioma no cabeçalho. Em português os preços aparecem em BRL; em inglês, em USD convertido pela cotação ao vivo (e em BRL se a cotação estiver fora do ar). Carrinho, checkout e pedido mostram as duas moedas.
 7. Em *Eventos do Sistema* → *Notificações*, há uma sub-aba por fonte: *Processamento local*, *Lambda local* e *AWS Lambda* (`/admin/events?tab=notifications&source=local|lambda-local|lambda`). Cada uma lista só a sua fonte; uma que não pode ser lida explica o motivo e o que verificar (tabela abaixo). A aba que recebe as novas notificações no modo atual abre primeiro, e uma fonte que só tem histórico avisa. Troque o modo (passo 5), faça uma nova compra e compare as abas.
 8. Abra o Grafana em `$BASE/grafana` (usuário `admin`; a senha é a `monitoring.grafana.adminPassword` do `secrets.local.yaml`, ou o `GRAFANA_ADMIN_PASSWORD` do `compose/.env`). Quatro painéis já vêm prontos: *HTTP* (tráfego e latência de `users-api` e `catalog-api`), *Gateway (Kong)* (todas as rotas e o que o Kong recusa), *Runtime (.NET)* (CPU, memória, GC e threads) e *Business* (logins, pedidos, pagamentos, notificações, cache e avaliações). Eles ficam parados sem uso: faça uma compra pelo navegador ou rode `scripts/smoke.sh` e os números sobem em até 5 s. Veja [Observabilidade](../features/observabilidade.md).
+9. O Prometheus não passa pelo gateway, então não há URL pública. No k3s, abra um túnel e acesse `http://localhost:9090` (a página `/targets` mostra os seis alvos, todos `UP`):
+
+   ```bash
+   kubectl --kubeconfig <arquivo do k3s> -n fiap-games port-forward svc/prometheus 9090:9090
+   ```
+
+   O túnel vale enquanto o comando estiver rodando. No Compose o Prometheus não publica porta: consulte as métricas pelo Grafana (*Explore*, fonte *Prometheus*) ou com `docker compose exec prometheus wget -q -O- http://localhost:9090/api/v1/targets`.
 
 ### O que a aba de uma fonte indisponível diz
 

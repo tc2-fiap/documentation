@@ -253,6 +253,27 @@ kubectl -n fiap-games rollout status deploy/kong
 
 Se o `rollout status` não termina, leia o log do pod novo (`kubectl -n fiap-games logs <pod-do-kong>`): erro de configuração declarativa aparece ali, e o pod antigo segue servindo até você corrigir.
 
+## Prometheus: como abrir a UI e conferir os alvos
+
+O Prometheus não tem rota no Kong nem porta publicada: nada escuta em `localhost:9090` até você abrir um túnel. Sem ele, `http://localhost:9090` recusa a conexão, e isso não indica falha do sistema.
+
+No k3s:
+
+```bash
+kubectl --kubeconfig <arquivo do k3s> -n fiap-games port-forward svc/prometheus 9090:9090
+curl -s http://localhost:9090/api/v1/targets | python3 -c 'import sys,json; [print(t["labels"]["job"], t["health"]) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
+```
+
+Os seis alvos (`kong`, `users-api`, `catalog-api`, `orders-api`, `payments-api`, `notifications-api`) devem aparecer como `up`; a UI mostra o mesmo em `http://localhost:9090/targets`. O túnel morre quando o terminal fecha ou o pod do Prometheus é recriado (por exemplo depois de um `rollout restart`): abra-o de novo.
+
+No Compose o Prometheus não publica porta. A mesma conferência, por dentro da rede do Compose:
+
+```bash
+docker compose -f orchestration/compose/docker-compose.yml exec prometheus wget -q -O- http://localhost:9090/api/v1/targets
+```
+
+Um alvo `down` logo depois de subir um serviço costuma ser só o primeiro scrape que ainda não rodou; se persistir, a causa mais comum é uma NetworkPolicy (`allow-prometheus-scrape`, `allow-prometheus-to-kong`) sem o serviço na lista.
+
 ## Adicionando uma nova chamada direta entre serviços
 
 Quase tudo neste sistema fala com o resto através do gateway Kong (frontend → um backend) ou do RabbitMQ (eventos); as chamadas HTTP diretas de pod para pod são poucas e cada uma tem sua própria regra explícita: `orders-api → catalog-api` (a consulta síncrona de preço) e `catalog-api → orders-api` e `users-api` (se o autor comprou o jogo e os nomes mascarados das avaliações, `notes.md` 108). Isso não é descuido: o cluster aplica um `NetworkPolicy` de negação por padrão para o ingress e o egress entre pods (`orchestration/templates/network-policy.yaml`, `notes.md` 93, 110), então toda chamada direta nova precisa de uma regra de liberação de **entrada** própria no serviço que recebe; a **saída** dos serviços de aplicação já é liberada em bloco por `egress-apps` (DNS, os pods do namespace nas portas que o sistema usa, e a internet só na 443).
