@@ -74,6 +74,21 @@ No Compose, o destino do `sqs-bridge` é dado por `SQS_QUEUE_URL` (e `SQS_SERVIC
 
 Implante a função, crie as duas chaves de acesso e passe os valores ao chart: o passo a passo está em [`AWS_DEPLOY_WALKTHROUGH.md`](../technical-assessment/AWS_DEPLOY_WALKTHROUGH.md). Depois, `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh http://localhost:30080` confere a cadeia (esse é o gateway do k3s; no Compose, `http://localhost`). No Compose, as mesmas informações vão no `compose/.env` (`SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE`, `AWS_REGION` e as chaves `BRIDGE_AWS_*` e `READER_AWS_*`; veja o `.env.example`) e o comando é `docker compose --profile aws up -d`.
 
+O comando que liga o cluster (a partir de `orchestration/`), com os valores das saídas da stack e das duas chaves:
+
+```bash
+helm upgrade fiap-games . --kubeconfig <arquivo do k3s> --reset-then-reuse-values \
+  --set global.notifications.processor=lambda \
+  --set global.aws.region=<região da stack> \
+  --set global.aws.queueUrl=<QueueUrl da stack> \
+  --set global.aws.notificationsTable=<NotificationsTable da stack> \
+  --set aws.bridge.accessKeyId=<chave do usuário do bridge> --set aws.bridge.secretAccessKey=<segredo do usuário do bridge> \
+  --set aws.reader.accessKeyId=<chave do usuário reader> --set aws.reader.secretAccessKey=<segredo do usuário reader>
+kubectl --kubeconfig <arquivo do k3s> -n fiap-games rollout restart deploy/sqs-bridge deploy/notifications-api
+```
+
+O `--reset-then-reuse-values` mantém os segredos e valores já instalados; o `rollout restart` é necessário porque mudar ConfigMap ou Secret não reinicia os pods. As chaves ficam no histórico do shell; o walkthrough mostra como passá-las por um arquivo com modo 600.
+
 ## Voltar ao modo padrão
 
 ```bash

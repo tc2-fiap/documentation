@@ -91,6 +91,19 @@ São segredos: não vão para o chat, para o git nem para o histórico do shell.
    kubectl -n fiap-games rollout restart deploy/sqs-bridge deploy/notifications-api
    ```
 
+   Sem o arquivo de chaves, tudo pode ir na própria linha de comando (as chaves ficam no histórico do shell; use só numa máquina sua, e limpe o histórico depois). Os valores `<...>` vêm das saídas da stack (`$QUEUE_URL` e `$TABLE`, passo 6) e das chaves do passo 7:
+
+   ```bash
+   helm upgrade fiap-games . --kubeconfig <arquivo do k3s> --reset-then-reuse-values \
+     --set global.notifications.processor=lambda \
+     --set global.aws.region=<região da stack> \
+     --set global.aws.queueUrl=<QueueUrl da stack> \
+     --set global.aws.notificationsTable=<NotificationsTable da stack> \
+     --set aws.bridge.accessKeyId=<chave do usuário do bridge> --set aws.bridge.secretAccessKey=<segredo do usuário do bridge> \
+     --set aws.reader.accessKeyId=<chave do usuário reader> --set aws.reader.secretAccessKey=<segredo do usuário reader>
+   kubectl --kubeconfig <arquivo do k3s> -n fiap-games rollout restart deploy/sqs-bridge deploy/notifications-api
+   ```
+
    O `rollout restart` é necessário porque mudar ConfigMap ou Secret não reinicia os pods sozinho. No Docker Compose, as mesmas informações vão no `compose/.env` (`AWS_REGION`, `SQS_QUEUE_URL`, `NOTIFICATIONS_TABLE`, `BRIDGE_AWS_*`, `READER_AWS_*`, `NOTIFICATIONS_PROCESSOR=lambda`) e o comando é `docker compose --profile aws up -d`.
 9. `kubectl wait -n fiap-games --for=condition=ready pod --all --timeout=240s`: 15 pods, agora com o `sqs-bridge`.
 10. `EXPECT_NOTIFICATIONS=lambda scripts/smoke.sh http://localhost:30080`: confere que uma compra e um cadastro passaram por `sqs-bridge` → SQS → Lambda → DynamoDB e voltaram pelo `notifications-api` com `source = lambda`. (`http://localhost:30080` é o gateway do k3s; no Compose é `http://localhost`.)
