@@ -223,6 +223,36 @@ Em `18080:8080`, só o segundo número é fixo — precisa ser a porta real do S
 
 Encerre o port-forward quando terminar (`kill %1`, ou `pkill -f "port-forward.*<serviço>"`) — ele não sai sozinho.
 
+## Grafana pelo gateway: o `Host` precisa chegar intacto
+
+O Grafana fica atrás do Kong, em `/grafana`. Com o Grafana 13, a tela de login funcionava e a interface quebrava logo depois: o navegador mostrava "Unable to find application file" (`?chunkNotFound=true`), o painel não carregava e o websocket de `/grafana/api/live/ws` nunca abria.
+
+A causa é a verificação de origem do Grafana. Toda requisição que traz o cookie de sessão e o cabeçalho `Origin` (os arquivos JS carregados em modo CORS, os POSTs e o websocket) é comparada com o `Host` recebido, e a diferença vira `403 origin not allowed`. O Kong, por padrão, troca o `Host` pelo do serviço de destino (`grafana:3000`), enquanto o navegador envia `Origin: http://localhost:30080`. Como o `curl` não manda cookie de sessão nem `Origin`, o problema só aparece no navegador logado.
+
+A rota do Grafana em `orchestration/templates/kong/secret.yaml` tem `preserve_host: true`, e o Kong passa a repassar o `Host` do navegador. O campo pertence à **rota**: na seção `services` o Kong recusa a configuração (`preserve_host: unknown field`) e o pod novo entra em `CrashLoopBackOff`, enquanto o antigo continua atendendo.
+
+Para reproduzir e conferir, sem navegador (a sessão é falsa, basta o cookie existir):
+
+```bash
+BASE=http://localhost:30080     # http://localhost no Compose e no kind
+curl -s -o /dev/null -w "%{http_code}\n" \
+  -H "Origin: $BASE" -H "Cookie: grafana_session=x" \
+  $BASE/grafana/public/build/runtime.f6bd22711abefe1a.js
+# esperado: 200 (com a rota sem preserve_host: 403 e o corpo "origin not allowed")
+```
+
+O nome do arquivo `runtime.*.js` muda a cada versão do Grafana; pegue o atual em `curl -s $BASE/grafana/login | grep -o 'public/build/runtime[^"]*'`.
+
+Mudar a configuração do Kong exige reiniciar o pod, porque ele só lê o arquivo declarativo na subida:
+
+```bash
+helm upgrade fiap-games . --reuse-values
+kubectl -n fiap-games rollout restart deploy/kong
+kubectl -n fiap-games rollout status deploy/kong
+```
+
+Se o `rollout status` não termina, leia o log do pod novo (`kubectl -n fiap-games logs <pod-do-kong>`): erro de configuração declarativa aparece ali, e o pod antigo segue servindo até você corrigir.
+
 ## Adicionando uma nova chamada direta entre serviços
 
 Quase tudo neste sistema fala com o resto através do gateway Kong (frontend → um backend) ou do RabbitMQ (eventos); as chamadas HTTP diretas de pod para pod são poucas e cada uma tem sua própria regra explícita: `orders-api → catalog-api` (a consulta síncrona de preço) e `catalog-api → orders-api` e `users-api` (se o autor comprou o jogo e os nomes mascarados das avaliações, `notes.md` 108). Isso não é descuido: o cluster aplica um `NetworkPolicy` de negação por padrão para o ingress e o egress entre pods (`orchestration/templates/network-policy.yaml`, `notes.md` 93, 110), então toda chamada direta nova precisa de uma regra de liberação de **entrada** própria no serviço que recebe; a **saída** dos serviços de aplicação já é liberada em bloco por `egress-apps` (DNS, os pods do namespace nas portas que o sistema usa, e a internet só na 443).

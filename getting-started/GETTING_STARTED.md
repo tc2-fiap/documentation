@@ -41,7 +41,12 @@ O script gera as senhas de Postgres, RabbitMQ, MongoDB, Redis, Grafana, do Admin
 |---|---|
 | `--compose` | escreve `compose/.env` em vez de `secrets.local.yaml` |
 | `--tls` | gera também um certificado autoassinado para o Kong (use com `kong.tls.enabled=true`) |
-| `--force` | sobrescreve o arquivo existente; troca todas as senhas, então apague também os volumes dos bancos |
+| `--force` | sobrescreve o arquivo existente; se o do outro método existe, copia os valores dele, senão troca todas as senhas (apague também os volumes dos bancos) |
+| `--independent` | não reaproveita o arquivo do outro método: sorteia segredos novos só para este |
+
+`secrets.local.yaml` (Helm) e `compose/.env` (Compose) formam **um conjunto só de segredos**: se o arquivo do outro método já existe, o script copia as senhas e o par de chaves JWT dele em vez de sortear valores novos. Assim, a mesma senha de admin vale no k3s (`http://localhost:30080`) e no Compose (`http://localhost`), independentemente de qual dos dois você gerou primeiro. O script avisa quando reaproveita (`Reused the secrets of ...`).
+
+Cada instalação grava a senha no seu próprio banco na primeira subida. Por isso, se você já tinha os dois arquivos com valores diferentes e quer alinhá-los, regere um deles com `--force` (ele copia do outro) e apague os volumes da instalação que mudou: `make clean` no Compose, ou `helm uninstall` e `kubectl delete pvc` no k3s. Para manter segredos separados, use `--independent`.
 
 Guarde o arquivo: é a única cópia. Sem ele, o `helm install` falha listando o que falta. No Compose, o `make up` gera o `compose/.env` na primeira vez. O `smoke.sh` e o `security-test.sh` leem as senhas do arquivo sozinhos.
 
@@ -234,13 +239,14 @@ BASE=http://localhost        # no k3s: BASE=http://localhost:30080
 
 Abra `$BASE`.
 
-1. Entre com uma conta semeada (`admin@fiapgames.local` ou `player@fiapgames.local`; as senhas estão em `secrets.local.yaml`, chaves `admin` e `player`) ou cadastre-se. O botão de login com Google só aparece quando `Google:ClientId` está configurado.
+1. Entre com uma conta semeada (`admin@fiapgames.local` ou `player@fiapgames.local`; as senhas estão em `secrets.local.yaml`, chaves `admin` e `player`, para o Helm, ou em `compose/.env`, `ADMIN_PASSWORD` e `PLAYER_PASSWORD`, para o Compose; o e-mail inclui o `.local`) ou cadastre-se. O botão de login com Google só aparece quando `Google:ClientId` está configurado.
 2. Adicione jogos ao carrinho e revise em `/cart`, ou use **Comprar agora**. Os dois caminhos passam por `/checkout`, que mostra cada item e o total em BRL e USD.
 3. Acompanhe o pedido. O status vai de `Pending` a `Paid` ou `Failed` em tempo real (Server-Sent Events), e um QR code PIX aparece quando há um gateway PIX real.
 4. Avalie um jogo em `/catalog/:id`: de 1 a 5 estrelas e um comentário. A avaliação mostra o autor e o selo *Comprou este jogo* ou *Não comprou este jogo*. O catálogo ordena por nota e filtra por nota mínima.
 5. Como admin, explore a lista de pedidos (com detalhe por pedido), *Eventos do Sistema* (`/admin/events`, com as abas *Eventos gerais* e *Notificações*, filtros e o payload JSON de cada linha), *Gerenciar Jogos* (`/admin/games`), a moderação de avaliações (pede critério e motivo) e *Saúde do Sistema* (`/admin/system`).
 6. Alterne o idioma no cabeçalho. Em português os preços aparecem em BRL; em inglês, em USD convertido pela cotação ao vivo (e em BRL se a cotação estiver fora do ar). Carrinho, checkout e pedido mostram as duas moedas.
 7. Em *Eventos do Sistema* → *Notificações*, há uma sub-aba por fonte: *Processamento local*, *Lambda local* e *AWS Lambda* (`/admin/events?tab=notifications&source=local|lambda-local|lambda`). Cada uma lista só a sua fonte; uma que não pode ser lida explica o motivo e o que verificar (tabela abaixo). A aba que recebe as novas notificações no modo atual abre primeiro, e uma fonte que só tem histórico avisa. Troque o modo (passo 5), faça uma nova compra e compare as abas.
+8. Abra o Grafana em `$BASE/grafana` (usuário `admin`; a senha é a `monitoring.grafana.adminPassword` do `secrets.local.yaml`, ou o `GRAFANA_ADMIN_PASSWORD` do `compose/.env`). Quatro painéis já vêm prontos: *HTTP* (tráfego e latência de `users-api` e `catalog-api`), *Gateway (Kong)* (todas as rotas e o que o Kong recusa), *Runtime (.NET)* (CPU, memória, GC e threads) e *Business* (logins, pedidos, pagamentos, notificações, cache e avaliações). Eles ficam parados sem uso: faça uma compra pelo navegador ou rode `scripts/smoke.sh` e os números sobem em até 5 s. Veja [Observabilidade](../features/observabilidade.md).
 
 ### O que a aba de uma fonte indisponível diz
 
@@ -398,6 +404,7 @@ sam delete --stack-name fiap-games-notifications   # só se implantou a Lambda; 
 | `helm install` falha listando segredos ausentes | Rode `scripts/gen-secrets.sh` e passe `-f secrets.local.yaml` |
 | `curl $BASE/...` dá connection refused | O Kong ainda não está pronto (`kubectl get pods -n fiap-games -l app=kong`). No k3s a URL é `http://localhost:30080`; no kind, o cluster precisa ter sido criado com `kind/cluster-config.yaml` |
 | No k3s, os pods ficam sem resposta (`no route to host`) | O Cloudflare WARP está conectado: `warp-cli disconnect` |
+| O Grafana abre com "Unable to find application file" (`?chunkNotFound=true` na URL) logo depois do login, e o Kong registra `403` nos arquivos de `/grafana/public/build/` | O Grafana 13 recusa (`403 origin not allowed`) toda requisição com cookie de sessão cujo `Origin` não bata com o `Host` que ele recebe. A rota do Grafana no Kong usa `preserve_host: true` para repassar o `Host` do navegador. Numa instalação anterior a essa regra: `helm upgrade fiap-games . --reuse-values` e `kubectl -n fiap-games rollout restart deploy/kong` (o Kong só relê a configuração ao reiniciar). Detalhes em [`DEPLOY_VERIFICATION.md`](../technical-assessment/DEPLOY_VERIFICATION.md) |
 | `postgres` ou `mongo` em crash-loop com `could not signal for checkpoint: Permission denied`, ou um serviço .NET que reinicia sozinho com `Exit Code: 139` (`kubectl -n fiap-games describe pod`) | Instale com `--set global.appArmorUnconfined=true` (passo 3); num cluster já instalado, `helm upgrade fiap-games . --reset-then-reuse-values --set global.appArmorUnconfined=true`. Confirme no kernel: `journalctl -k | grep -E 'apparmor="DENIED"|general protection'` |
 | `notifications-api` em `CreateContainerConfigError` depois de um `helm upgrade` | O `--reuse-values` ignora valores novos. Use `--reset-then-reuse-values` |
 | `notifications-api` não conecta no Postgres (`password authentication failed` para `notifications_role`) | O role só é criado na primeira subida do banco. Recrie o volume do Postgres |

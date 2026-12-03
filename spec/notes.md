@@ -1685,3 +1685,39 @@ That split the real need into two genuinely different, separately-scoped capabil
 **Rejected.** Moving to .NET 11 now (no extra support, Lambda stuck on 10, a coordinated change in 8 repositories for no feature we need, and one open question: the AppArmor crash of entry 120 had not been tested on the 11 runtime); merging the Compose pull requests without the chart (versions would diverge); Node 25 (unsupported); ignoring every major (it would also hide the LTS upgrades we do want).
 
 **Revisit if:** .NET 12 (LTS) ships or AWS Lambda adds `dotnet11` and something in the project needs it (then do the coordinated change once, with `test-all.sh` and the cluster smoke on the new runtime and the kernel log checked with and without `appArmorUnconfined`); PostgreSQL 16 nears its end of life (then change the mount in the chart and in Compose and write the data migration); Node 28 becomes LTS.
+
+## 122. Kong keeps the browser's `Host` on the Grafana route
+
+**Context.** After the Grafana 13 upgrade, the dashboard opened with "Unable to find application file" (`?chunkNotFound=true`) right after login. The Kong access log showed `403` with the body `origin not allowed` on the lazy-loaded JS chunks, on the `ofrep` POSTs and on the `/api/live/ws` websocket. Reproduced with a session cookie plus an `Origin` header: Grafana compares `Origin` with the `Host` it receives, and Kong was sending `Host: grafana:3000` while the browser sent `Origin: http://localhost:30080`. Without the cookie the check is skipped, which is why `curl`, the smoke test and the login page never showed it.
+
+**Decision.** The `grafana` route in `templates/kong/secret.yaml` sets `preserve_host: true`, so Grafana receives the `Host` the browser used. It is a route field; on the service Kong rejects the declarative file. `monitoring.grafana.rootUrl` stays as before. After a `helm upgrade`, Kong has to be restarted to read the new file.
+
+**Rejected.** Turning the check off in Grafana (`GF_SECURITY_CSRF_ADDITIONAL_HEADERS` / `GF_SECURITY_CSRF_TRUSTED_ORIGINS`) because it weakens a control to fix a header Kong can pass through; setting `preserve_host` for every service because the other backends do not look at `Host` and would start receiving the public one for nothing.
+
+**Revisit if:** Grafana changes the origin check, or another service behind Kong starts validating `Origin` against `Host` (then it gets the same field on its route).
+
+## 123. Helm and Compose share one set of secrets
+
+**Context.** `scripts/gen-secrets.sh` wrote `secrets.local.yaml` (Helm) and `compose/.env` (Compose) with independent random values, so the seeded Admin password that worked on the k3s gateway (`localhost:30080`) did not work on the Compose gateway (`localhost`). Running both on one machine, which the demo does, meant keeping two sets of passwords.
+
+**Decision.** When the other method's file exists, the script copies its values (every password and the JWT private key; the public key is derived from it) instead of drawing new ones, in both directions. It prints `Reused the secrets of ...` when it does. `--independent` keeps the old behaviour. The repository still ships no secret (notes 111): the shared set is generated once, locally, and git-ignored. A reused key that is not a valid private key is replaced.
+
+**Rejected.** A single file read by both methods (Helm takes YAML through `-f`, Compose takes `.env` through `env_file`, and Compose also needs the key as an escaped one-line value, so a converter would exist anyway); a fixed default password (it would put a secret in the repository, which notes 111 rules out).
+
+**Revisit if:** a method needs a secret the other does not have (the file formats then stop being a plain mapping), or the two installations must hold different credentials on purpose (`--independent` already covers it).
+
+## 124. Grafana: gateway, runtime and business metrics, from every service that can serve /metrics
+
+**Context.** The dashboard of notes 101 only showed HTTP traffic of `users-api` and `catalog-api`: orders, payments, notifications and the gateway were invisible, and without traffic every panel sat at zero. The question was what else is worth drawing and what it costs.
+
+**Decision.**
+- **Gateway.** Kong's `prometheus` plugin, with the status-code, latency and bandwidth series on, publishes on the status listener (`:8100/metrics`) that the pods already had for probes (the admin API stays off). A `kong-metrics` Service (ClusterIP only) and a NetworkPolicy `allow-prometheus-to-kong` let only Prometheus reach it; the public `kong` Service is unchanged. One dashboard, **Gateway (Kong)**, covers every service and route, including what Kong refuses itself (401, 429, 404) and whether time is spent in Kong or in the service.
+- **Runtime.** A **Runtime (.NET)** dashboard over what `prometheus-net` already exports (`process_*`, `dotnet_*`, `system_runtime_dotnet_*`, `npgsql_*`): no code change.
+- **Business.** `orders-api`, `payments-api` and `notifications-api` get `UseHttpMetrics`/`MapMetrics` like the first two, and each of the five services counts its own facts through an `IBusinessMetrics` interface (Application) implemented with `prometheus-net` (Infrastructure), so the Application layer stays free of the library and tests substitute it. Label sets are closed and carry no e-mail, user id or order id; every series is published at zero at start; a fact is counted only after it happened (order saved, state transition applied), so a redelivered event does not inflate it. Metrics: logins and registrations by outcome (`users-api`), orders created / settled by status / revenue in BRL (`orders-api`), payments finalized by gateway and status and gateway attempts (`payments-api`), notifications by type and delivery status (`notifications-api`), catalog cache lookups by result and review actions (`catalog-api`). A fourth dashboard, **Business**, draws them.
+- **Scrape targets.** Static, as in notes 101: `kong`, `users-api`, `catalog-api`, `orders-api`, `payments-api`, `notifications-api`. `allow-prometheus-scrape` lists the five services. `platform-api` (the only RBAC) and `sqs-bridge` (no HTTP endpoint) are not scraped.
+- **Provisioning.** Every `files/dashboards/*.json` goes into the Grafana ConfigMap (and into `compose/generated/`), not one fixed file.
+- **Found while measuring.** Grafana 13 downloaded and updated its bundled plugins on every start, which under the 300 m CPU limit made `/api/health` slow enough for the liveness probe to kill the pod in a loop; `GF_PLUGINS_PREINSTALL_DISABLED=true` and slightly looser probe timeouts fix it.
+
+**Rejected.** Kubernetes service discovery for the targets (cluster-wide RBAC, notes 75/101). Per-user or per-order labels (unbounded cardinality and personal data in the metrics). A Pushgateway, and counting the Lambda's notifications from the bridge (a second source of truth for something the Lambda owns). Exposing the Kong metrics on the public Service port (they would be published wherever the gateway is). Moving to a managed APM (notes 101).
+
+**Revisit if:** the number of instrumented services makes static targets a chore (then service discovery with a narrowly scoped RBAC), notifications must be counted whatever processes them (then the function emits its own metrics, or CloudWatch is read), or alerts are required (Alertmanager and rules are a separate piece of work).

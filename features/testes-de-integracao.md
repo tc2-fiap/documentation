@@ -8,7 +8,7 @@ Os serviços são testados contra Postgres, MongoDB, DynamoDB Local e ElasticMQ 
 |---|---|---|
 | Unitários | camada de serviço, repositório mockado | mantidos |
 | Integração | nenhuma | Postgres, MongoDB, DynamoDB Local e ElasticMQ reais, mais o host real de cada serviço |
-| Cobertura de linhas | medida só nos unitários | 84,6% (5.968 de 7.051 linhas), 442 testes, 0 ignorados |
+| Cobertura de linhas | medida só nos unitários | 85,6% (6.345 de 7.414 linhas), 519 testes, 0 ignorados |
 | CI | build e testes | + cobertura com piso de 40%, auditoria de dependências |
 | Verificação no cluster | manual | `scripts/smoke.sh` e `scripts/security-test.sh` |
 

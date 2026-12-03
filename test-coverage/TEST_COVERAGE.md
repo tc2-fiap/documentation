@@ -4,21 +4,21 @@ Cobertura de linhas dos oito projetos .NET (os seis serviços, `notifications-fu
 
 ## Resultado
 
-**84,6% das linhas (5.968 de 7.051), 442 testes, 0 falhas, 0 ignorados.**
+**85,6% das linhas (6.345 de 7.414), 519 testes, 0 falhas, 0 ignorados.**
 
 | Projeto | Linhas cobertas / total | Cobertura | Testes |
 |---|---|---|---|
-| `users-api` | 962 / 1.108 | 86,8% | 82 |
-| `catalog-api` | 1.436 / 1.618 | 88,8% | 125 |
-| `orders-api` | 976 / 1.253 | 77,9% | 56 |
-| `payments-api` | 982 / 1.168 | 84,1% | 65 |
-| `notifications-api` | 747 / 892 | 83,7% | 32 |
+| `users-api` | 1.004 / 1.152 | 87,2% | 90 |
+| `catalog-api` | 1.475 / 1.659 | 88,9% | 133 |
+| `orders-api` | 1.055 / 1.294 | 81,5% | 67 |
+| `payments-api` | 1.043 / 1.220 | 85,5% | 76 |
+| `notifications-api` | 900 / 1.072 | 84,0% | 68 |
 | `platform-api` | 420 / 489 | 85,9% | 37 |
-| `notifications-function` (com o runner local) | 349 / 396 | 88,1% | 34 |
+| `notifications-function` (com o runner local) | 352 / 401 | 87,8% | 37 |
 | `sqs-bridge` | 96 / 127 | 75,6% | 11 |
-| **Total** | **5.968 / 7.051** | **84,6%** | **442** |
+| **Total** | **6.345 / 7.414** | **85,6%** | **519** |
 
-Os seis serviços e o `sqs-bridge` foram medidos em 02/12/2026 com `scripts/test-all.sh`; o `notifications-function` foi medido de novo depois de ganhar o runner local. O `payments-api` varia cerca de 0,3 ponto entre execuções por causa do serviço de polling. Para atualizar o agregado, rode `scripts/test-all.sh`.
+Os oito projetos foram medidos em 03/12/2026 com `scripts/test-all.sh`, depois de os cinco serviços ganharem os contadores de negócio do Prometheus (cada um com testes próprios da implementação das métricas e de `/metrics`). O `payments-api` varia cerca de 0,3 ponto entre execuções por causa do serviço de polling. Para atualizar o agregado, rode `scripts/test-all.sh`.
 
 ## Como medir
 
