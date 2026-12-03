@@ -33,6 +33,7 @@ As notificações têm três formas de rodar, escolhidas por configuração:
 | Para | Leia |
 |---|---|
 | Rodar, verificar e fazer uma compra | [`GETTING_STARTED.md`](getting-started/GETTING_STARTED.md) |
+| Subir em kind ou minikube, trocar o modo das notificações, usar a API pelo terminal, resolver um problema | os guias ao lado de `GETTING_STARTED.md`, listados no fim dele: [`clusters.md`](getting-started/clusters.md), [`notificacoes.md`](getting-started/notificacoes.md), [`testes-e-terminal.md`](getting-started/testes-e-terminal.md), [`solucao-de-problemas.md`](getting-started/solucao-de-problemas.md) |
 | Entender o que o sistema faz | [`OVERVIEW.md`](context/OVERVIEW.md) |
 | Ver como é construído e o que mudou da Fase 2 para a Fase 3 | [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md) e [`evolution-phase-2-to-3.md`](diagrams/evolution-phase-2-to-3.md) |
 | Ver os diagramas (topologia, fluxos de compra, cadastro e avaliações, notificações) | [`diagrams/`](diagrams/) |

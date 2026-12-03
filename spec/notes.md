@@ -1721,3 +1721,14 @@ That split the real need into two genuinely different, separately-scoped capabil
 **Rejected.** Kubernetes service discovery for the targets (cluster-wide RBAC, notes 75/101). Per-user or per-order labels (unbounded cardinality and personal data in the metrics). A Pushgateway, and counting the Lambda's notifications from the bridge (a second source of truth for something the Lambda owns). Exposing the Kong metrics on the public Service port (they would be published wherever the gateway is). Moving to a managed APM (notes 101).
 
 **Revisit if:** the number of instrumented services makes static targets a chore (then service discovery with a narrowly scoped RBAC), notifications must be counted whatever processes them (then the function emits its own metrics, or CloudWatch is read), or alerts are required (Alertmanager and rules are a separate piece of work).
+
+## 125. `GETTING_STARTED.md` split into a short path plus four guides
+
+**Context.** The file had grown to 431 lines mixing five reader intents: the minimal way to bring the system up, two secondary cluster recipes (kind, minikube), the notification modes with their AWS setup (about 80 lines), the same flow driven through the API with `curl`, and a 25-row troubleshooting table. Someone who only wanted to see the system running read through all of it.
+
+**Decision.** `GETTING_STARTED.md` keeps clone, secrets, bring-up (k3s and Compose), verify, the browser walkthrough and tear-down, and ends with a table of the other guides, all in `getting-started/`: `clusters.md` (kind, minikube), `notificacoes.md` (modes, local and real AWS, reading the result), `testes-e-terminal.md` (the API by `curl`, automated tests) and `solucao-de-problemas.md`. Content moved as it was; only cross references, the heading numbers (steps 5 and 6 are now the walkthrough and tear-down) and the smoke total, which no longer states a number (it depends on the notification mode), changed. The file name stays, so no link from another repository changed.
+
+**Rejected.** Leaving one file and adding a table of contents (the length is the problem, not the navigation). Splitting by environment instead of by intent (k3s, Compose and kind share most steps).
+
+**Revisit if:** the short path grows past what one sitting reads, or a guide ends up repeating another.
+
